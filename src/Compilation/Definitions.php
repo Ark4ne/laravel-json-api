@@ -8,7 +8,6 @@ use Ark4ne\JsonApi\Configuration\Configuration;
 use Ark4ne\JsonApi\Definition\DefinitionSource;
 use Ark4ne\JsonApi\Definition\ResourceDefinition;
 use Ark4ne\JsonApi\Exceptions\DefinitionException;
-use Closure;
 
 /**
  * The definitions of the resource classes, compiled once per process (docs/architecture.md §4).
@@ -21,9 +20,6 @@ final class Definitions
 {
     /** @var array<class-string<DefinitionSource>, ResourceDefinition> */
     private static array $definitions = [];
-
-    /** @var array<class-string<DefinitionSource>, array<string, array<string, Closure>>> */
-    private static array $constraints = [];
 
     /** @var array<class-string<DefinitionSource>, string> */
     private static array $declaredTypes = [];
@@ -97,21 +93,6 @@ final class Definitions
     }
 
     /**
-     * The constraint closures of the eager-loads of a resource (`withLoad(['comments' => fn($q) => …])`), by
-     * relationship name then by relation path.
-     *
-     * @internal Read by the `LoadPlanner`.
-     *
-     * @param class-string<DefinitionSource> $class
-     *
-     * @return array<string, array<string, Closure>>
-     */
-    public static function loadConstraints(string $class): array
-    {
-        return self::$constraints[$class] ??= self::compiler()->loadConstraints($class);
-    }
-
-    /**
      * The type a resource declares without `toType()` (`#[JsonApiType]`, otherwise the naming convention): what its
      * default `toType()` returns.
      *
@@ -141,7 +122,6 @@ final class Definitions
     public static function flush(): void
     {
         self::$definitions = [];
-        self::$constraints = [];
         self::$declaredTypes = [];
         self::$compiledRead = false;
     }

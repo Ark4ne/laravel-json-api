@@ -9,12 +9,10 @@ use Ark4ne\JsonApi\Compilation\Definitions;
 use Ark4ne\JsonApi\Configuration\Configuration;
 use Ark4ne\JsonApi\Definition\ResourceDefinition;
 use Ark4ne\JsonApi\Exceptions\DefinitionException;
-use Closure;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 use Test\Unit\Compilation\Fixtures\AttributeTypedResource;
 use Test\Unit\Compilation\Fixtures\BlogPostResource;
-use Test\Unit\Compilation\Fixtures\EagerResource;
 use Test\Unit\Compilation\Fixtures\TypedResource;
 
 final class DefinitionsTest extends TestCase
@@ -143,14 +141,6 @@ final class DefinitionsTest extends TestCase
         self::assertSame('typed', $definition->type);
         self::assertFalse($definition->attribute('title')?->nullable);
         self::assertSame('preloaded', Definitions::for(TypedResource::class)->type);
-    }
-
-    public function test_load_constraints_are_kept_by_class(): void
-    {
-        $constraints = Definitions::loadConstraints(TypedResource::class);
-
-        self::assertInstanceOf(Closure::class, $constraints['comments']['comments'] ?? null);
-        self::assertSame([], Definitions::loadConstraints(EagerResource::class));
     }
 
     public function test_the_declared_type_follows_the_configuration_set_at_boot(): void

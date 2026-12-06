@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace Ark4ne\JsonApi\Resources\Concerns;
 
 use Ark4ne\JsonApi\Compilation\Definitions;
+use Ark4ne\JsonApi\Context\JsonApiContext;
 use Ark4ne\JsonApi\Definition\ResourceDefinition;
 use Ark4ne\JsonApi\Definition\RouteNames;
+use Ark4ne\JsonApi\Descriptors\Members;
 use Ark4ne\JsonApi\Exceptions\DefinitionException;
 use Ark4ne\JsonApi\Resources\Attributes\JsonApiModel;
 use Ark4ne\JsonApi\Resources\Attributes\JsonApiRoutes;
 use Ark4ne\JsonApi\Resources\Attributes\JsonApiType;
+use Ark4ne\JsonApi\Support\Diagnostics;
 use Ark4ne\JsonApi\Support\Probe;
+use Closure;
 use Illuminate\Http\Request;
 use ReflectionClass;
 use ReflectionProperty;
@@ -120,6 +124,37 @@ trait Definable
     public function describeAttributes(Request $request): iterable
     {
         return $this->toAttributes($request);
+    }
+
+    /**
+     * The constraints of the eager-loads of the resources of this class in `$context`: its hooks run for the response,
+     * with its request, on an instance whose model is a probe (docs/architecture.md §7).
+     *
+     * @internal Read by the `LoadPlanner`.
+     *
+     * @return array<string, array<string, Closure>>
+     */
+    public static function loadConstraintsIn(JsonApiContext $context): array
+    {
+        // A definition written by hand declares no constrained load.
+        if (static::predefinedDefinition() !== null) {
+            return [];
+        }
+
+        $probe = Probe::root();
+        $resource = static::newDefinitionSource($probe);
+        $resource->renderingContext = $context;
+        $members = new Members($context->configuration, new Diagnostics(), $probe);
+
+        $constraints = [];
+        foreach ($members->relations($resource->describeRelationships($context->request)) as [$name, $relation]) {
+            $loads = $relation->loadConstraints();
+            if ($loads !== []) {
+                $constraints[$name] = $loads;
+            }
+        }
+
+        return $constraints;
     }
 
     /**

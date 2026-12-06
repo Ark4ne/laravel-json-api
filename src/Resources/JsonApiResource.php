@@ -9,6 +9,7 @@ use Ark4ne\JsonApi\Context\JsonApiContext;
 use Ark4ne\JsonApi\Definition\DefinitionSource;
 use Ark4ne\JsonApi\Descriptors;
 use Ark4ne\JsonApi\Descriptors\ValueTypes;
+use Ark4ne\JsonApi\Loading\ConstrainsLoads;
 use Ark4ne\JsonApi\Loading\LoadPlanner;
 use Ark4ne\JsonApi\Rendering\Document;
 use Ark4ne\JsonApi\Rendering\DocumentBuilder;
@@ -23,7 +24,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * @template T The model of the resource: `JsonApiResource<User>`
  * @property T $resource
  */
-abstract class JsonApiResource extends JsonResource implements DefinitionSource, RenderableResource
+abstract class JsonApiResource extends JsonResource implements DefinitionSource, RenderableResource, ConstrainsLoads
 {
     /** @use Descriptors\Relations<T> */
     use Descriptors\Relations;

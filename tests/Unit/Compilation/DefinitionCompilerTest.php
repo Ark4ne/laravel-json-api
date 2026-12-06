@@ -432,12 +432,4 @@ final class DefinitionCompilerTest extends TestCase
 
         self::assertEquals($definition, eval('return ' . var_export($definition, true) . ';'));
     }
-
-    public function test_load_constraints_give_the_closures_left_out_of_the_definition(): void
-    {
-        $constraints = (new DefinitionCompiler(Configuration::defaults()))->loadConstraints(TypedResource::class);
-
-        self::assertSame(['comments'], array_keys($constraints));
-        self::assertSame(['comments'], array_keys($constraints['comments']));
-    }
 }

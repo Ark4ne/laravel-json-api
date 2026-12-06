@@ -138,8 +138,9 @@ Rules:
 1. **`final readonly` classes**, private constructor, named constructors, `copy()` for every change.
 2. **No closure, no model, no request** inside a definition: it must be serializable with `var_export` (every class has
    `__set_state()`). What depends on runtime (a closure retriever, a constrained eager-load) is recorded as a flag
-   (`computed`, `LoadDefinition::$constrained`) and resolved from the resource at runtime
-   (`Definitions::loadConstraints()`).
+   (`computed`, `LoadDefinition::$constrained`) and resolved from the resource at runtime: the constraints of the
+   loads from its hooks run for the response (`Loading\ConstrainsLoads`, §7), never from those run on the probe,
+   whose request is neutral.
 3. **No nesting.** A relationship references its related resource by class only; the related definition is read with
    `Definitions::for()`. Cycles (`post.author.posts`) cost nothing.
 4. **Defaults resolved at compilation.** A descriptor without explicit nullability or date format stores "unset"; the
@@ -246,6 +247,12 @@ It accepts a plain `Illuminate\Http\Request` or Laravel's native `JsonApiRequest
   relation paths to load on the models, with their constraint, and the plans of the related models by the relation
   reaching them. A relationship that is not included loads the roots of its load for its linkage; an included one
   loads every path, then plans its related resources in the context of its path.
+- The constraints of the loads (`withLoad(['comments' => fn($query) => …])`) are closures, left out of the
+  definition, which only records the paths they constrain (`LoadDefinition::$constrained`). The planner reads them
+  from the hooks of the resource run for the response, with its request (`Loading\ConstrainsLoads`), once per class
+  in a plan, and only for a class whose definition declares one. Those hooks run on an instance whose model is a
+  probe: at an included level the resources do not exist before their models are loaded, so a constraint reads the
+  request, never the model.
 - A relationship read from a relation loads it unless `withLoad()` says otherwise; one read by a closure loads only
   what `withLoad()` declares. A source that is an attribute rather than a relation is not loaded.
 - `whenIncluded()` is `Linkage::Included` and `whenLoaded()` `Linkage::Loaded` on one relationship; `null` takes the
