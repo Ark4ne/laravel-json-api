@@ -104,7 +104,7 @@ Modifiers of every relationship:
 | `->meta(Closure $meta)` | `meta` of the relationship object; the closure receives the related resource or collection |
 | `->identifierMeta(Closure $meta)` | `meta` of each resource identifier; the closure receives each related resource |
 | `->pivotMeta(array $attributes, string $accessor = 'pivot')` | Identifier meta read from the pivot of a `BelongsToMany` |
-| `->withLoad(bool\|string\|array $load)` | `false`: never loaded; `'comments.user'` / `['comments' => fn($query) => …]`: paths to load, constraints apply to linkage and `included` |
+| `->withLoad(bool\|string\|array $load)` | `false`: never loaded; `'comments.user'` / `['comments' => fn($query) => …]`: paths to load, constraints apply to linkage and `included`; a constraint may read the `$request` of the hook (that of the response), never `$this->resource` |
 | `->whenIncluded(?bool $whenIncluded = null)` | `data` only when included (`Linkage::Included`) |
 | `->whenLoaded(?string $relation = null)` | Rendered only when the relation is loaded; loaded when included |
 | `->whenPivotLoaded(string $table, ?string $accessor = null)` | Rendered only when the pivot is loaded |

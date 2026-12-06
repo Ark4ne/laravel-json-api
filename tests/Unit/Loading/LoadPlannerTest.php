@@ -17,6 +17,7 @@ use Test\app\Http\Resources\Revisions\PostResource;
 use Test\app\Http\Resources\Revisions\UserResource as RevisedUserResource;
 use Test\app\Revisions\ApiRevision;
 use Test\TestCase;
+use Test\Unit\Compilation\Fixtures\CountedHooksResource;
 use Test\Unit\Http\Rules\Fixtures\LifetimeHolderResource;
 use Test\Unit\Loading\Fixtures\DeltaResource;
 use Test\Unit\Rendering\Fixtures\Contexts;
@@ -84,6 +85,63 @@ class LoadPlannerTest extends TestCase
             static fn(Diagnostic $diagnostic) => $diagnostic->code,
             $context->diagnostics->all(),
         ));
+    }
+
+    public function test_a_load_constraint_reads_the_request_of_the_response(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            protected function toRelationships(Request $request): iterable
+            {
+                return [
+                    'comments' => $this->many(DeltaResource::class)
+                        ->withLoad(['comments' => static fn($query) => $request->query('after')]),
+                ];
+            }
+        };
+
+        $plan = (new LoadPlanner())->plan($resource::class, Contexts::of('after=3'));
+
+        self::assertInstanceOf(Closure::class, $plan->relations['comments']);
+        self::assertSame('3', ($plan->relations['comments'])(null));
+    }
+
+    public function test_the_constraints_of_a_class_are_read_once_per_response(): void
+    {
+        Definitions::configure(Configuration::defaults()->withRevisions(ApiRevision::class));
+        Definitions::for(CountedHooksResource::class);
+        CountedHooksResource::runs();
+
+        $context = Contexts::of('include=parent.parent');
+        (new LoadPlanner())->plan(CountedHooksResource::class, $context);
+        (new LoadPlanner())->plan(CountedHooksResource::class, $context);
+
+        self::assertSame([1, 1], CountedHooksResource::runs());
+
+        (new LoadPlanner())->plan(CountedHooksResource::class, Contexts::of());
+
+        self::assertSame([1, 1], CountedHooksResource::runs());
+    }
+
+    public function test_the_hooks_of_a_class_without_constrained_load_do_not_run_to_plan(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            public static int $runs = 0;
+
+            protected function toRelationships(Request $request): iterable
+            {
+                self::$runs++;
+
+                return [
+                    'comments' => $this->many(DeltaResource::class)->withLoad(['comments', 'comments.author']),
+                ];
+            }
+        };
+        Definitions::for($resource::class);
+        $runs = $resource::$runs;
+
+        (new LoadPlanner())->plan($resource::class, Contexts::of('include=comments'));
+
+        self::assertSame($runs, $resource::$runs);
     }
 
     /**

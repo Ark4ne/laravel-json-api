@@ -336,22 +336,6 @@ final class DefinitionCompilerTest extends TestCase
         self::assertEquals($definition, unserialize(serialize($definition)));
     }
 
-    public function test_load_constraints_give_the_closures_left_out_of_the_definition(): void
-    {
-        $constraints = (new DefinitionCompiler(Configuration::defaults()))->loadConstraints(TypedResource::class);
-
-        self::assertSame(['comments'], array_keys($constraints));
-        self::assertSame(['comments'], array_keys($constraints['comments']));
-    }
-
-    public function test_load_constraints_follow_the_name_of_the_relationship_at_the_revision(): void
-    {
-        $compiler = new DefinitionCompiler(self::revised());
-
-        self::assertSame(['remarks'], array_keys($compiler->loadConstraints(ProfileResource::class)));
-        self::assertSame(['comments'], array_keys($compiler->loadConstraints(ProfileResource::class, ApiRevision::Initial)));
-    }
-
     public function test_a_resource_until_a_revision_declares_it(): void
     {
         $lifetime = (new DefinitionCompiler(Configuration::defaults()))->lifetime(TeacherResource::class);

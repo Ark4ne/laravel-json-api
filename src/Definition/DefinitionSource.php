@@ -6,7 +6,6 @@ namespace Ark4ne\JsonApi\Definition;
 
 use Ark4ne\ApiRevisions\Compilation\Shape;
 use Ark4ne\JsonApi\Support\Probe;
-use Closure;
 use Illuminate\Http\Request;
 
 /**
@@ -26,11 +25,12 @@ interface DefinitionSource
 
     /**
      * The relationships of the resource at the revision of `$relationships` (the `relationships` object of its
-     * shape): each one defined under its name there, with the constraints of its eager-loads.
+     * shape): each one defined under its name there. The constraints of its eager-loads are closures, left out: the
+     * `LoadPlanner` reads them from the hooks run for the response (`Loading\ConstrainsLoads`).
      *
      * @internal
      *
-     * @return list<array{RelationshipDefinition, array<string, Closure>}>
+     * @return list<RelationshipDefinition>
      */
     public static function describeRelationshipsAt(Shape $relationships): array;
 

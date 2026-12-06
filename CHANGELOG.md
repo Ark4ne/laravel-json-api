@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A `withLoad()` constraint reading the `$request` of `toRelationships()`
+  (`fn($query) => $query->whereBelongsTo($request->user())`) read the neutral request the definition is compiled
+  with, not the request of the response: the constraints of the loads are now read from the hooks run for the
+  response, once per resource class and revision (`Loading\ConstrainsLoads`, implemented by `JsonApiResource`). The
+  internal `Definitions::loadConstraints()` and `DefinitionCompiler::loadConstraints()` are removed.
+
 ## [3.0.0] - 2026-11-18
 
 3.0: API revisions, Stripe-style, and typed values built on `ark4ne/laravel-api-revisions` 1.0

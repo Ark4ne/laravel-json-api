@@ -10,7 +10,9 @@ use Ark4ne\JsonApi\Configuration\SparseRelationships;
 use Ark4ne\JsonApi\Context\JsonApiContext;
 use Ark4ne\JsonApi\Definition\DefinitionSource;
 use Ark4ne\JsonApi\Definition\RelatedResource;
+use Ark4ne\JsonApi\Definition\ResourceDefinition;
 use Ark4ne\JsonApi\Exceptions\RenderingException;
+use Closure;
 
 /**
  * Computes from the definitions and the context which Eloquent relations to load before rendering (docs/architecture.md
@@ -45,7 +47,7 @@ final readonly class LoadPlanner
 
         // The names, relations and related resources of the revision: the include paths are written in its names.
         $definition = Definitions::for($class, $context->revision);
-        $constraints = Definitions::loadConstraints($class, $context->revision);
+        $constraints = self::constraints($class, $definition, $context);
         $filter = $context->configuration->sparseRelationships === SparseRelationships::Filter;
 
         $relations = [];
@@ -120,5 +122,34 @@ final readonly class LoadPlanner
         }
 
         return new LoadPlan($relations, array_values(array_unique($sources)), $nested);
+    }
+
+    /**
+     * The constraint closures of the loads of `$class` in the response of `$context`, by relationship name then by
+     * relation path: read from its hooks run for the response, with its request, once per class and revision whatever
+     * the number of levels reaching it; never when its definition declares no constrained load.
+     *
+     * @param class-string<DefinitionSource> $class
+     *
+     * @return array<string, array<string, Closure>>
+     */
+    private static function constraints(string $class, ResourceDefinition $definition, JsonApiContext $context): array
+    {
+        if (!is_subclass_of($class, ConstrainsLoads::class)) {
+            return [];
+        }
+
+        foreach ($definition->relationships as $relationship) {
+            if ($relationship->load->constrained !== []) {
+                $revision = ($context->revision ?? Definitions::head())->name;
+
+                return $context->cache->remember(
+                    "loads:{$class}:{$revision}",
+                    static fn(): array => $class::loadConstraintsIn($context),
+                );
+            }
+        }
+
+        return [];
     }
 }

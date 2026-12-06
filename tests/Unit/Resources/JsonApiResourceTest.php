@@ -4,11 +4,18 @@ declare(strict_types=1);
 
 namespace Test\Unit\Resources;
 
+use Ark4ne\JsonApi\Compilation\Definitions;
+use Ark4ne\JsonApi\Configuration\Configuration;
 use Ark4ne\JsonApi\Exceptions\DefinitionException;
 use Ark4ne\JsonApi\Resources\JsonApiResource;
+use Closure;
 use Illuminate\Http\Request;
+use Test\app\Revisions\ApiRevision;
+use Test\app\Revisions\ProfileResource;
 use Test\Support\Stub;
 use Test\TestCase;
+use Test\Unit\Compilation\Fixtures\TypedResource;
+use Test\Unit\Rendering\Fixtures\Contexts;
 
 class JsonApiResourceTest extends TestCase
 {
@@ -212,5 +219,22 @@ class JsonApiResourceTest extends TestCase
         $this->expectExceptionMessage('[0] of toAttributes()');
 
         $resource->toArray(new Request());
+    }
+
+    public function test_load_constraints_give_the_closures_left_out_of_the_definition(): void
+    {
+        $constraints = TypedResource::loadConstraintsIn(Contexts::of());
+
+        self::assertSame(['comments'], array_keys($constraints));
+        self::assertInstanceOf(Closure::class, $constraints['comments']['comments'] ?? null);
+    }
+
+    public function test_load_constraints_follow_the_name_of_the_relationship_at_the_revision(): void
+    {
+        Definitions::configure(Configuration::defaults()->withRevisions(ApiRevision::class));
+
+        self::assertSame(['remarks'], array_keys(ProfileResource::loadConstraintsIn(Contexts::at(null))));
+        self::assertSame(['comments'], array_keys(ProfileResource::loadConstraintsIn(Contexts::at(ApiRevision::Initial))));
+        self::assertSame(['remarks'], array_keys(ProfileResource::loadConstraintsIn(Contexts::at(ApiRevision::Labels))));
     }
 }
