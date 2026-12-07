@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace Test\Unit\Loading;
 
+use Ark4ne\JsonApi\Compilation\Definitions;
 use Ark4ne\JsonApi\Loading\LoadPlan;
 use Ark4ne\JsonApi\Loading\LoadPlanner;
 use Ark4ne\JsonApi\Resources\JsonApiResource;
 use Ark4ne\JsonApi\Support\Diagnostic;
+use Closure;
 use Illuminate\Http\Request;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Test\TestCase;
+use Test\Unit\Loading\Fixtures\CountedConstraintsResource;
 use Test\Unit\Loading\Fixtures\DeltaResource;
 use Test\Unit\Rendering\Fixtures\Contexts;
 use Test\Unit\Resources\Fixtures\AlphaResource;
@@ -54,6 +57,62 @@ class LoadPlannerTest extends TestCase
         $gamma = new LoadPlan(['a' => null], nested: ['a' => [$alpha]]);
 
         self::assertEquals(new LoadPlan(['b' => null, 'g' => null], nested: ['g' => [$gamma]]), $plan);
+    }
+
+    public function test_a_load_constraint_reads_the_request_of_the_response(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            /**
+             * @return iterable<string, \Ark4ne\JsonApi\Descriptors\Relations\Relation<mixed>>
+             */
+            protected function toRelationships(Request $request): iterable
+            {
+                return [
+                    'comments' => $this->many(DeltaResource::class)
+                        ->withLoad(['comments' => static fn($query) => $request->query('after')]),
+                ];
+            }
+        };
+
+        $plan = (new LoadPlanner())->plan($resource::class, Contexts::of('after=3'));
+
+        self::assertInstanceOf(Closure::class, $plan->relations['comments']);
+        self::assertSame('3', ($plan->relations['comments'])(null));
+    }
+
+    public function test_the_constraints_of_a_class_are_read_once_per_plan(): void
+    {
+        Definitions::for(CountedConstraintsResource::class);
+        CountedConstraintsResource::runs();
+
+        (new LoadPlanner())->plan(CountedConstraintsResource::class, Contexts::of('include=parent.parent'));
+
+        self::assertSame(1, CountedConstraintsResource::runs());
+    }
+
+    public function test_the_hooks_of_a_class_without_constrained_load_do_not_run_to_plan(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            public static int $runs = 0;
+
+            /**
+             * @return iterable<string, \Ark4ne\JsonApi\Descriptors\Relations\Relation<mixed>>
+             */
+            protected function toRelationships(Request $request): iterable
+            {
+                self::$runs++;
+
+                return [
+                    'comments' => $this->many(DeltaResource::class)->withLoad(['comments', 'comments.author']),
+                ];
+            }
+        };
+        Definitions::for($resource::class);
+        $runs = $resource::$runs;
+
+        (new LoadPlanner())->plan($resource::class, Contexts::of('include=comments'));
+
+        self::assertSame($runs, $resource::$runs);
     }
 
     public function test_two_relationships_loading_a_path_with_different_constraints_keep_the_first_with_a_diagnostic(): void

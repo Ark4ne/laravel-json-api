@@ -10,6 +10,8 @@ use Ark4ne\JsonApi\Configuration\SparseRelationships;
 use Ark4ne\JsonApi\Context\JsonApiContext;
 use Ark4ne\JsonApi\Definition\DefinitionSource;
 use Ark4ne\JsonApi\Definition\RelatedResource;
+use Ark4ne\JsonApi\Definition\ResourceDefinition;
+use Closure;
 
 /**
  * Computes from the definitions and the context which Eloquent relations to load before rendering (docs/architecture.md
@@ -36,8 +38,22 @@ final readonly class LoadPlanner
      */
     public function plan(string $class, JsonApiContext $context): LoadPlan
     {
+        $constraints = [];
+
+        return $this->planWith($class, $context, $constraints);
+    }
+
+    /**
+     * @param class-string<DefinitionSource> $class
+     * @param array<class-string, array<string, array<string, Closure>>> $constraints The constraints read in this plan,
+     *                                                                                by class: once whatever the
+     *                                                                                number of levels reaching it
+     */
+    private function planWith(string $class, JsonApiContext $context, array &$constraints): LoadPlan
+    {
         $definition = Definitions::for($class);
-        $constraints = Definitions::loadConstraints($class);
+        $constraints[$class] ??= self::constraints($class, $definition, $context);
+        $loads = $constraints[$class];
         $filter = $context->configuration->sparseRelationships === SparseRelationships::Filter;
 
         $relations = [];
@@ -57,7 +73,7 @@ final readonly class LoadPlanner
             }
 
             foreach ($included ? $relationship->load->paths : $relationship->load->roots() as $path) {
-                $constraint = $constraints[$name][$path] ?? null;
+                $constraint = $loads[$name][$path] ?? null;
 
                 if (!array_key_exists($path, $relations)) {
                     $relations[$path] = $constraint;
@@ -85,12 +101,12 @@ final readonly class LoadPlanner
             $plans = [];
             if ($relationship->isPolymorphic()) {
                 foreach (array_unique($relationship->morphs) as $related) {
-                    $plan = $this->plan(RelatedResource::resolve($related), $context->withPath($name));
+                    $plan = $this->planWith(RelatedResource::resolve($related), $context->withPath($name), $constraints);
                     $plans[] = new LoadPlan($plan->relations, $plan->sources, $plan->nested, $relationship->morphs, $related);
                 }
             } elseif (!$relationship->isNative()) {
                 // A native resource is a leaf: nothing is planned under it.
-                $plans[] = $this->plan(RelatedResource::resolve($relationship->related[0]), $context->withPath($name));
+                $plans[] = $this->planWith(RelatedResource::resolve($relationship->related[0]), $context->withPath($name), $constraints);
             }
 
             foreach ($plans as $plan) {
@@ -105,5 +121,29 @@ final readonly class LoadPlanner
         }
 
         return new LoadPlan($relations, array_values(array_unique($sources)), $nested);
+    }
+
+    /**
+     * The constraint closures of the loads of `$class` in the response of `$context`, by relationship name then by
+     * relation path: read from its hooks run for the response, with its request; never when its definition declares no
+     * constrained load.
+     *
+     * @param class-string<DefinitionSource> $class
+     *
+     * @return array<string, array<string, Closure>>
+     */
+    private static function constraints(string $class, ResourceDefinition $definition, JsonApiContext $context): array
+    {
+        if (!is_subclass_of($class, ConstrainsLoads::class)) {
+            return [];
+        }
+
+        foreach ($definition->relationships as $relationship) {
+            if ($relationship->load->constrained !== []) {
+                return $class::loadConstraintsIn($context);
+            }
+        }
+
+        return [];
     }
 }

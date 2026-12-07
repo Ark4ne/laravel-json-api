@@ -912,7 +912,9 @@ level, never one per resource.
 - A relationship read from a relation (`$this->one(UserResource::class)`, `$this->many(CommentResource::class,
   'comments')`) loads it. `->withLoad(false)` disables it; `->withLoad('comments.user')` or
   `->withLoad(['comments' => fn($query) => $query->latest()])` loads other paths, or constrains them. A constraint
-  applies to the linkage and to the included resources alike.
+  applies to the linkage and to the included resources alike. It may read the `$request` of the hook
+  (`fn($query) => $query->whereBelongsTo($request->user())`): it is the request of the response. It never reads the
+  model (`$this->resource`): the relations of all the resources are loaded at once, before any of them is rendered.
 - A relationship read by a closure (`PostResource::relationship(fn() => $this->resource->posts)`, `$this->one(…, fn()
   => …)`) loads only what `withLoad()` declares.
 - An included relationship loads every path of its `withLoad()`; a relationship that is not included only those

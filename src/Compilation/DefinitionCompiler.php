@@ -96,39 +96,6 @@ final readonly class DefinitionCompiler
     }
 
     /**
-     * The constraints of the eager-loads declared by a resource, by relationship name then by relation path: what the
-     * definition leaves out because closures are not serializable.
-     *
-     * @param class-string<DefinitionSource> $class
-     *
-     * @return array<string, array<string, Closure>>
-     */
-    public function loadConstraints(string $class): array
-    {
-        $class = $this->source($class);
-
-        if ($class::predefinedDefinition() !== null) {
-            return [];
-        }
-
-        $probe = Probe::root();
-        $members = new Members($this->configuration, new Diagnostics(), $probe);
-
-        try {
-            $relations = $members->relations($class::newDefinitionSource($probe)->describeRelationships(new Request()));
-        } catch (Throwable) {
-            return [];
-        }
-
-        $constraints = [];
-        foreach ($relations as [$name, $relation]) {
-            $constraints[$name] = $relation->loadConstraints();
-        }
-
-        return array_filter($constraints);
-    }
-
-    /**
      * The type a resource declares without `toType()`: that of `#[JsonApiType]`, otherwise that of the naming
      * convention.
      *

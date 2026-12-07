@@ -6,9 +6,13 @@ namespace Test\Unit\Resources;
 
 use Ark4ne\JsonApi\Exceptions\RenderingException;
 use Ark4ne\JsonApi\Resources\JsonApiResource;
+use Closure;
 use Illuminate\Http\Request;
 use Test\Support\Stub;
 use Test\TestCase;
+use Test\Unit\Compilation\Fixtures\EagerResource;
+use Test\Unit\Compilation\Fixtures\TypedResource;
+use Test\Unit\Rendering\Fixtures\Contexts;
 
 class JsonApiResourceTest extends TestCase
 {
@@ -212,5 +216,14 @@ class JsonApiResourceTest extends TestCase
         $this->expectExceptionMessage('The [attributes] of [my-model:1] must be a JSON object');
 
         $resource->toArray(new Request());
+    }
+
+    public function test_load_constraints_give_the_closures_left_out_of_the_definition(): void
+    {
+        $constraints = TypedResource::loadConstraintsIn(Contexts::of());
+
+        self::assertSame(['comments'], array_keys($constraints));
+        self::assertInstanceOf(Closure::class, $constraints['comments']['comments'] ?? null);
+        self::assertSame([], EagerResource::loadConstraintsIn(Contexts::of()));
     }
 }
