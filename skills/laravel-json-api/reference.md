@@ -212,7 +212,7 @@ only, in the diagnostics of the `JsonApiContext`.
 | `jsonapi-absent-resource` | error | A relationship reaches, at the revision, a resource absent from it (`#[JsonApiSince]` without `was()` for the older revisions) |
 | `missing-route` | error | The `self` route of `#[JsonApiRoutes]` does not exist |
 | `load-conflict` | warning | Two members (relationships or values) load the same relation path, one of them with a `withLoad()` constraint: the first one is kept |
-| `load-ignored` | warning | `->withLoad()` in `toDocumentMeta()`: never run |
+| `load-ignored` | warning | `->withLoad()` in `toDocumentMeta()` or on a member of a `struct()`/`arrayOf()`: never run |
 | `load-without-eloquent` | warning | `->withLoad()` on a value of a resource whose `#[JsonApiModel]` is not an Eloquent model |
 | `filter-on-unloaded` | warning | `->filters()` on a relation that is not loaded, read resource by resource: let it load |
 

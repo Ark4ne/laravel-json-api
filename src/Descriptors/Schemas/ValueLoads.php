@@ -6,6 +6,8 @@ namespace Ark4ne\JsonApi\Descriptors\Schemas;
 
 use Ark4ne\ApiRevisions\Schema\Descriptor;
 use Ark4ne\ApiRevisions\Schema\DescriptorMacros;
+use Ark4ne\ApiRevisions\Schema\ListSchema;
+use Ark4ne\ApiRevisions\Schema\ObjectSchema;
 use Closure;
 
 /**
@@ -75,5 +77,34 @@ final class ValueLoads
         $load = $descriptor->extension(self::EXTENSION);
 
         return is_string($load) || is_array($load) || $load instanceof Closure ? $load : null;
+    }
+
+    /**
+     * The members of the object or list `$descriptor` declaring a load, at any depth, by their path under it (`likes`,
+     * `*.count` for the items of a list): their load is never run, only the values of the resource object load.
+     *
+     * @param Descriptor<mixed> $descriptor
+     *
+     * @return list<string>
+     */
+    public static function nestedIn(Descriptor $descriptor): array
+    {
+        $members = match (true) {
+            $descriptor instanceof ObjectSchema => $descriptor->children(),
+            $descriptor instanceof ListSchema => ['*' => $descriptor->items()],
+            default => [],
+        };
+
+        $paths = [];
+        foreach ($members as $key => $member) {
+            if (self::of($member) !== null) {
+                $paths[] = $key;
+            }
+            foreach (self::nestedIn($member) as $path) {
+                $paths[] = "{$key}.{$path}";
+            }
+        }
+
+        return $paths;
     }
 }

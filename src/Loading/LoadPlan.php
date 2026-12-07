@@ -44,11 +44,22 @@ final readonly class LoadPlan
     /**
      * Loads the relations missing on the models in batch, one `loadMissing()` per model class, then gives the models of
      * each class to the callbacks, then applies the nested plans on the related models they reach. What is not an
-     * Eloquent model is left as it is.
+     * Eloquent model is left as it is. A callback is given each model once, whatever the number of plans reaching it
+     * (two relationships reading the same relation): like `loadMissing()`, it does not run again on models it was given.
      *
      * @param iterable<mixed> $models
      */
     public function apply(iterable $models): void
+    {
+        $given = [];
+        $this->applyTo($models, $given);
+    }
+
+    /**
+     * @param iterable<mixed> $models
+     * @param array<int, array<int, true>> $given The models each callback was given, by object ids
+     */
+    private function applyTo(iterable $models, array &$given): void
     {
         $eloquent = [];
         foreach ($models as $model) {
@@ -75,7 +86,16 @@ final readonly class LoadPlan
             }
 
             foreach ($this->callbacks as $callback) {
-                $callback($collection);
+                $id = spl_object_id($callback);
+                $new = $collection->filter(static fn(Model $model): bool => !isset($given[$id][spl_object_id($model)]));
+                if ($new->isEmpty()) {
+                    continue;
+                }
+
+                foreach ($new as $model) {
+                    $given[$id][spl_object_id($model)] = true;
+                }
+                $callback($new->values());
             }
         }
 
@@ -86,7 +106,7 @@ final readonly class LoadPlan
             }
 
             foreach ($plans as $plan) {
-                $plan->apply($related);
+                $plan->applyTo($related, $given);
             }
         }
     }

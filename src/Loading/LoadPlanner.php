@@ -120,7 +120,7 @@ final readonly class LoadPlanner
                 ? $context->fields->requests($definition->type, $name)
                 : $context->fields->allows($definition->type, $name);
             if ($rendered) {
-                self::addValue($relations, $callbacks, $load, $loads->attributes[$name] ?? null, $definition->type, $name, $context);
+                self::addValue($relations, $callbacks, $load, $loads->attributes[$name] ?? null, $definition->type, "attributes.{$name}", $context);
             }
         }
         foreach ($definition->metaLoads as $name => $load) {
@@ -131,7 +131,8 @@ final readonly class LoadPlanner
     }
 
     /**
-     * Adds the load of a value: its paths, with their constraints, or its closure given the models.
+     * Adds the load of a value: its paths, with their constraints, or its closure given the models. A closure the
+     * response gives is run in place of the paths of the definition: the form of the load read on the probe.
      *
      * @param array<string, Closure|null> $relations
      * @param list<Closure> $callbacks
@@ -146,11 +147,13 @@ final readonly class LoadPlanner
         string $member,
         JsonApiContext $context,
     ): void {
-        if ($load->callback) {
-            if ($closures instanceof Closure) {
-                $callbacks[] = $closures;
-            }
+        if ($closures instanceof Closure) {
+            $callbacks[] = $closures;
 
+            return;
+        }
+
+        if ($load->callback) {
             return;
         }
 

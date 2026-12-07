@@ -148,4 +148,25 @@ class LoadPlanTest extends TestCase
 
         self::assertSame([$user], $given);
     }
+
+    public function test_a_callback_reached_by_several_plans_is_given_each_model_once(): void
+    {
+        $user = new User();
+        $other = new User();
+        $given = [];
+        $callback = static function (Collection $models) use (&$given): void {
+            $given[] = $models->all();
+        };
+
+        // Two relationships read the same models (`user` and `reviewer`): their plans share the callback of the class.
+        (new LoadPlan(nested: [
+            'user' => [new LoadPlan(callbacks: [$callback])],
+            'reviewer' => [new LoadPlan(callbacks: [$callback])],
+        ]))->apply([
+            (new Post())->setRelation('user', $user)->setRelation('reviewer', $user),
+            (new Post())->setRelation('user', $user)->setRelation('reviewer', $other),
+        ]);
+
+        self::assertSame([[$user], [$other]], $given);
+    }
 }

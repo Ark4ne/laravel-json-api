@@ -339,6 +339,29 @@ class LoadPlannerTest extends TestCase
             static fn(Diagnostic $diagnostic) => $diagnostic->code,
             $context->diagnostics->all(),
         ));
+        // Named as by `jsonapi:check`: an attribute and a relationship may have the same name.
+        self::assertSame('attributes.commented', $context->diagnostics->all()[0]->subject);
+    }
+
+    public function test_a_closure_given_by_the_response_is_run_in_place_of_the_paths_of_the_definition(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            public function toAttributes(Request $request): iterable
+            {
+                return [
+                    // The definition, compiled with a neutral request, records the path.
+                    'liked' => $this->bool()->withLoad(
+                        $request->query('viewer') === null ? 'likes' : static fn(Collection $posts): mixed => 'liked',
+                    ),
+                    'score' => $this->integer()->withLoad(static fn(Collection $posts): mixed => 'score'),
+                ];
+            }
+        };
+
+        $plan = (new LoadPlanner())->plan($resource::class, Contexts::of('viewer=7'));
+
+        self::assertSame([], $plan->relations);
+        self::assertSame(['liked', 'score'], array_map(static fn(Closure $callback): mixed => $callback(new Collection()), $plan->callbacks));
     }
 
     public function test_the_hooks_of_a_class_whose_values_load_only_paths_do_not_run_to_plan(): void

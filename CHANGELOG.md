@@ -18,9 +18,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   revision: `ResourceDefinition::$attributeLoads` and `$metaLoads`, `LoadDefinition::$callback`.
 - `jsonapi:check` reports `load-conflict` (two members, relationships or values, loading one relation path with
   different constraints) when the definition is compiled, not only while rendering; `load-ignored` (a `withLoad()` in
-  `toDocumentMeta()`, never run); `load-without-eloquent` (a value load on a resource whose `#[JsonApiModel]` is not an
+  `toDocumentMeta()` or on a member of a `struct()` or an `arrayOf()`, never run); `load-without-eloquent` (a value load on a resource whose `#[JsonApiModel]` is not an
   Eloquent model).
 - Requires `ark4ne/laravel-api-revisions` `^1.1` (`Descriptor::withExtension()`).
+
+### Changed
+
+- `jsonapi:check` now reports `load-conflict` between two relationships at compile time. A resource that only got it
+  in the debug diagnostics of a response now fails `jsonapi:check --strict`.
 
 ### Fixed
 

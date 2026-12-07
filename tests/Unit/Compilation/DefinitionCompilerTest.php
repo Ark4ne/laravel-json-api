@@ -537,4 +537,31 @@ final class DefinitionCompilerTest extends TestCase
         self::assertSame([DefinitionCompiler::LOAD_WITHOUT_ELOQUENT], $this->codes($definition));
         self::assertSame('attributes.title', $definition->diagnostics[0]->subject);
     }
+
+    public function test_a_load_on_a_member_of_an_object_or_a_list_gives_a_warning(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            public function toAttributes(Request $request): iterable
+            {
+                return [
+                    'stats' => $this->struct(['likes' => $this->integer()->withLoad('likes')]),
+                    'tags' => $this->arrayOf($this->struct(['count' => $this->integer()->withLoad('tags')])),
+                ];
+            }
+
+            protected function toResourceMeta(Request $request): iterable
+            {
+                return ['counts' => $this->struct(['comments' => $this->integer()->withLoad('comments')])];
+            }
+        };
+
+        $definition = $this->compile($resource::class);
+
+        self::assertSame([], $definition->attributeLoads);
+        self::assertSame([DefinitionCompiler::LOAD_IGNORED, DefinitionCompiler::LOAD_IGNORED, DefinitionCompiler::LOAD_IGNORED], $this->codes($definition));
+        self::assertSame(
+            ['attributes.stats.likes', 'attributes.tags.*.count', 'meta.counts.comments'],
+            array_map(static fn($diagnostic): ?string => $diagnostic->subject, $definition->diagnostics),
+        );
+    }
 }

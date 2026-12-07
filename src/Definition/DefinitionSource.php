@@ -48,6 +48,17 @@ interface DefinitionSource
     public static function describeLoadsAt(string $object, Shape $fields): array;
 
     /**
+     * The values declaring a load (`->withLoad()`) on a member of an object or of a list, by their path in the code
+     * (`attributes.stats.likes`, `*` for the items of a list): never run, only the values of the resource object
+     * itself load.
+     *
+     * @internal
+     *
+     * @return list<string>
+     */
+    public static function nestedLoads(): array;
+
+    /**
      * The attributes rendered only when the sparse fieldset names them (`whenInFields()`), by their name of the code.
      *
      * @internal

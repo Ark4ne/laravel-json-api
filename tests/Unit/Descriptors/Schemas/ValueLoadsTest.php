@@ -67,4 +67,17 @@ final class ValueLoadsTest extends TestCase
     {
         self::assertSame('comments', ValueLoads::of(Schema::string()->withLoad('author')->withLoad('comments')));
     }
+
+    public function test_the_members_of_an_object_or_a_list_declaring_a_load_are_found_at_any_depth(): void
+    {
+        $descriptor = Schema::object([
+            'likes' => Schema::int()->withLoad('likes'),
+            'tags' => Schema::list(Schema::object(['count' => Schema::int()->withLoad('tags')])),
+            'plain' => Schema::string(),
+        ])->withLoad('comments');
+
+        // The load of the descriptor itself is not nested.
+        self::assertSame(['likes', 'tags.*.count'], ValueLoads::nestedIn($descriptor));
+        self::assertSame([], ValueLoads::nestedIn(Schema::string()->withLoad('author')));
+    }
 }

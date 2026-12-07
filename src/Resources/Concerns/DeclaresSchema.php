@@ -401,6 +401,25 @@ trait DeclaresSchema
     }
 
     /**
+     * @internal
+     */
+    public static function nestedLoads(): array
+    {
+        $schema = self::probeSchema();
+
+        $paths = [];
+        foreach (['attributes', 'meta', 'documentMeta'] as $object) {
+            foreach ($schema[$object]->children() as $key => $descriptor) {
+                foreach (ValueLoads::nestedIn($descriptor) as $path) {
+                    $paths[] = "{$object}.{$key}.{$path}";
+                }
+            }
+        }
+
+        return $paths;
+    }
+
+    /**
      * The closures of the loads of the values of an object, by name at the revision of `$fields`: the closure given the
      * models, or the constraints by relation path; a value without closure is left out.
      *

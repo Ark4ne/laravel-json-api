@@ -55,7 +55,7 @@ final readonly class DefinitionCompiler
     /** Two members load the same relation path, one of them with a constraint: the first one is loaded. */
     public const LOAD_CONFLICT = 'load-conflict';
 
-    /** A value declares a load where nothing loads it (`->withLoad()` in `toMeta()`). */
+    /** A value declares a load where nothing loads it (`->withLoad()` in `toMeta()`, on a member of an object). */
     public const LOAD_IGNORED = 'load-ignored';
 
     /** A value declares a load on a resource whose model (`#[JsonApiModel]`) is not an Eloquent model. */
@@ -125,7 +125,7 @@ final readonly class DefinitionCompiler
                 ->loads($class::describeLoadsAt('attributes', $attributes), $class::describeLoadsAt('meta', $meta))
                 ->fieldNames([...$names, ...self::names($relationships)]);
 
-            self::checkLoads($definition, $class::describeLoadsAt('documentMeta', $documentMeta), $class::declaredModel(), $diagnostics);
+            self::checkLoads($definition, $class::describeLoadsAt('documentMeta', $documentMeta), $class::nestedLoads(), $class::declaredModel(), $diagnostics);
         } catch (Throwable $e) {
             $diagnostics->error(self::INVALID_DECLARATION, self::notCompiled($e));
         }
@@ -293,13 +293,14 @@ final readonly class DefinitionCompiler
 
     /**
      * The findings on the loads of the members: a relation path two members load, one of them with a constraint (the
-     * `LoadPlanner` keeps the first one when both are rendered); a load in the meta of the document, which nothing
-     * loads; a load of a value of a resource whose model is not an Eloquent model.
+     * `LoadPlanner` keeps the first one when both are rendered); a load in the meta of the document or on a member of
+     * an object or a list, which nothing loads; a load of a value of a resource whose model is not an Eloquent model.
      *
      * @param array<string, LoadDefinition> $documentMeta The loads of the meta of the document, by name
+     * @param list<string> $nested The members of an object or a list declaring a load, by path
      * @param class-string|null $model The model the resource declares (`#[JsonApiModel]`)
      */
-    private static function checkLoads(ResourceDefinition $definition, array $documentMeta, ?string $model, Diagnostics $diagnostics): void
+    private static function checkLoads(ResourceDefinition $definition, array $documentMeta, array $nested, ?string $model, Diagnostics $diagnostics): void
     {
         $members = [];
         foreach ($definition->relationships as $name => $relationship) {
@@ -336,6 +337,15 @@ final readonly class DefinitionCompiler
                 "documentMeta.{$name} declares a load (withLoad()), never run: only the attributes and the meta of the "
                 . 'resource object load. Load it before rendering the document.',
                 "documentMeta.{$name}",
+            );
+        }
+
+        foreach ($nested as $path) {
+            $diagnostics->warning(
+                self::LOAD_IGNORED,
+                "{$path} declares a load (withLoad()), never run: only the attributes and the meta of the resource object "
+                . 'load. Declare it on the value holding the member.',
+                $path,
             );
         }
 
