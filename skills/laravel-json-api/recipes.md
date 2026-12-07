@@ -387,7 +387,8 @@ final class PostResource extends JsonApiResource
 ```
 
 The closures read `$request`, never `$this->resource`: they run once for all the models of a level. `->whenHas()` leaves
-the value out where nothing loaded it.
+the value out where nothing loaded it. Type a query constraint `Illuminate\Contracts\Database\Eloquent\Builder`, never
+`Relation`: an aggregate (`loadExists`, `loadCount`…) passes a Builder, a constrained path passes a Relation.
 
 ## Collection with document meta
 

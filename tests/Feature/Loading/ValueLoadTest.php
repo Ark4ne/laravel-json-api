@@ -24,7 +24,7 @@ class ValueLoadTest extends FeatureTestCase
         $posts = Post::all()->sortBy('id')->values();
         $viewer = self::viewerLiking($posts->firstOrFail());
 
-        [$response, $queries] = $this->render(LikedPostResource::collection($posts), "viewer={$viewer->id}");
+        [$response, $queries] = $this->render(LikedPostResource::collection($posts), user: $viewer);
 
         // Whether the viewer liked them, their authors, the count of their comments: one query each.
         self::assertSame(3, $queries);
@@ -46,8 +46,8 @@ class ValueLoadTest extends FeatureTestCase
         $other = User::factory()->createOne();
 
         // No flush between them: two requests served by the same worker.
-        [$liked] = $this->render(LikedPostResource::make($post->withoutRelations()), "viewer={$viewer->id}");
-        [$notLiked] = $this->render(LikedPostResource::make($post->fresh()), "viewer={$other->id}");
+        [$liked] = $this->render(LikedPostResource::make($post->withoutRelations()), user: $viewer);
+        [$notLiked] = $this->render(LikedPostResource::make($post->fresh()), user: $other);
 
         self::assertTrue($liked->json('data.attributes.is_liked'));
         self::assertFalse($notLiked->json('data.attributes.is_liked'));
@@ -60,7 +60,8 @@ class ValueLoadTest extends FeatureTestCase
 
         [$response, $queries] = $this->render(
             LikedCommentResource::collection(Comment::query()->get()),
-            "include=user.posts&viewer={$viewer->id}",
+            'include=user.posts',
+            $viewer,
         );
 
         // The users of the comments, their posts, then the three loads of the values of the posts.
@@ -82,7 +83,7 @@ class ValueLoadTest extends FeatureTestCase
         $posts = Post::query()->get();
         $viewer = self::viewerLiking($posts->firstOrFail());
 
-        [$response, $queries] = $this->render(LikedPostResource::collection($posts), "fields[post]=title&viewer={$viewer->id}");
+        [$response, $queries] = $this->render(LikedPostResource::collection($posts), 'fields[post]=title', $viewer);
 
         // Only the count of the comments: the meta are not restricted by the fieldset.
         self::assertSame(1, $queries);
@@ -96,7 +97,7 @@ class ValueLoadTest extends FeatureTestCase
         // Not an Eloquent model: nothing is loaded on it, `whenHas()` leaves the value out instead of reading it lazily.
         [$response, $queries] = $this->render(
             LikedPostResource::make((object) ['id' => 1, 'title' => 'Draft']),
-            'fields[post]=title,is_liked&viewer=1',
+            'fields[post]=title,is_liked',
         );
 
         self::assertSame(0, $queries);

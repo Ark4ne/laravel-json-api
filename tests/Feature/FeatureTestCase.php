@@ -6,6 +6,7 @@ namespace Test\Feature;
 
 use Illuminate\Contracts\Support\Responsable;
 use Illuminate\Database\Eloquent\Factories\Sequence;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -73,16 +74,19 @@ abstract class FeatureTestCase extends TestCase
 
     /**
      * Renders the document of a resource (or collection) for a query string, valid against the JSON:API schema, and
-     * counts the SQL queries it runs.
+     * counts the SQL queries it runs. `$user` is the user of the request (`$request->user()`).
      *
      * @return array{TestResponse<\Symfony\Component\HttpFoundation\Response>, int}
      */
-    protected function render(Responsable $resource, string $query = ''): array
+    protected function render(Responsable $resource, string $query = '', ?Model $user = null): array
     {
+        $request = Request::create("/?{$query}");
+        $request->setUserResolver(static fn(): ?Model => $user);
+
         DB::flushQueryLog();
         DB::enableQueryLog();
 
-        $response = $resource->toResponse(Request::create("/?{$query}"));
+        $response = $resource->toResponse($request);
         $queries = count(DB::getQueryLog());
 
         DB::disableQueryLog();
