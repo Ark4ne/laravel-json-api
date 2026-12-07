@@ -225,4 +225,17 @@ final class ResourceDefinitionTest extends TestCase
 
         self::assertSame(['display_name' => 'label', 'email' => 'email'], $definition->fieldNames);
     }
+
+    public function test_the_loads_of_the_values_are_named_and_kept_by_the_other_replacements(): void
+    {
+        $definition = $this->definition()
+            ->loads(['title' => LoadDefinition::of(['author'])], ['created-at' => LoadDefinition::callback()])
+            ->revision(ApiRevision::Labels)
+            ->values(null, null, null);
+
+        self::assertEquals(['title' => LoadDefinition::of(['author'])], $definition->attributeLoads);
+        self::assertEquals(['created-at' => LoadDefinition::callback()], $definition->metaLoads);
+        self::assertEquals($definition, eval('return ' . var_export($definition, true) . ';'));
+        self::assertSame([], $this->definition()->attributeLoads);
+    }
 }

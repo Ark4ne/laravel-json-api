@@ -46,6 +46,10 @@ final readonly class ResourceDefinition
      *                                          fields `until()` a revision); empty for a resource declaring none
      * @param list<string> $sparse Names, at the revision, of the attributes rendered only when the sparse fieldset
      *                             names them (`whenInFields()`): what their shape cannot say
+     * @param array<string, LoadDefinition> $attributeLoads The loads of the attributes (`->withLoad()`), by name at the
+     *                                                     revision: what their shape cannot say
+     * @param array<string, LoadDefinition> $metaLoads The loads of the meta of the resource object, by name at the
+     *                                                revision
      */
     private function __construct(
         public string $class,
@@ -62,6 +66,8 @@ final readonly class ResourceDefinition
         public ?Revision $until = null,
         public array $fieldNames = [],
         public array $sparse = [],
+        public array $attributeLoads = [],
+        public array $metaLoads = [],
     ) {}
 
     /**
@@ -108,6 +114,18 @@ final readonly class ResourceDefinition
     public function sparse(string ...$names): self
     {
         return $this->copy(sparse: array_values($names));
+    }
+
+    /**
+     * Replaces the loads of the values, by name at the revision: those of the attributes, those of the meta of the
+     * resource object.
+     *
+     * @param array<string, LoadDefinition> $attributes
+     * @param array<string, LoadDefinition> $meta
+     */
+    public function loads(array $attributes, array $meta): self
+    {
+        return $this->copy(attributeLoads: $attributes, metaLoads: $meta);
     }
 
     /**
@@ -283,6 +301,8 @@ final readonly class ResourceDefinition
      * @param Revision|false|null $until `null` to keep the current one, `false` for none
      * @param array<string, string>|null $fieldNames
      * @param list<string>|null $sparse
+     * @param array<string, LoadDefinition>|null $attributeLoads
+     * @param array<string, LoadDefinition>|null $metaLoads
      */
     private function copy(
         Shape|false|null $attributes = null,
@@ -297,6 +317,8 @@ final readonly class ResourceDefinition
         Revision|false|null $until = null,
         ?array $fieldNames = null,
         ?array $sparse = null,
+        ?array $attributeLoads = null,
+        ?array $metaLoads = null,
     ): self {
         return new self(
             class: $this->class,
@@ -313,6 +335,8 @@ final readonly class ResourceDefinition
             until: $until === false ? null : $until ?? $this->until,
             fieldNames: $fieldNames ?? $this->fieldNames,
             sparse: $sparse ?? $this->sparse,
+            attributeLoads: $attributeLoads ?? $this->attributeLoads,
+            metaLoads: $metaLoads ?? $this->metaLoads,
         );
     }
 }

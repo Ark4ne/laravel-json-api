@@ -23,6 +23,9 @@ final readonly class LoadPlan
      *                                           otherwise
      * @param string|null $resource The resource of the map the plan is for: it applies only to the models the map gives
      *                              it for (`Support\Morphs`), the others being left as they are; `null` for every model
+     * @param list<Closure(Collection<int, Model>): mixed> $callbacks Closures given the Eloquent collection of the
+     *                                                              models of each class, after their relations are
+     *                                                              loaded (`->withLoad(fn(Collection $models) => …)`)
      */
     public function __construct(
         public array $relations = [],
@@ -30,20 +33,33 @@ final readonly class LoadPlan
         public array $nested = [],
         public array $morphs = [],
         public ?string $resource = null,
+        public array $callbacks = [],
     ) {}
 
     public function isEmpty(): bool
     {
-        return $this->relations === [] && $this->nested === [];
+        return $this->relations === [] && $this->nested === [] && $this->callbacks === [];
     }
 
     /**
-     * Loads the relations missing on the models in batch, one `loadMissing()` per model class, then the nested plans
-     * on the related models they reach. What is not an Eloquent model is left as it is.
+     * Loads the relations missing on the models in batch, one `loadMissing()` per model class, then gives the models of
+     * each class to the callbacks, then applies the nested plans on the related models they reach. What is not an
+     * Eloquent model is left as it is. A callback is given each model once, whatever the number of plans reaching it
+     * (two relationships reading the same relation): like `loadMissing()`, it does not run again on models it was given.
      *
      * @param iterable<mixed> $models
      */
     public function apply(iterable $models): void
+    {
+        $given = [];
+        $this->applyTo($models, $given);
+    }
+
+    /**
+     * @param iterable<mixed> $models
+     * @param array<int, array<int, true>> $given The models each callback was given, by object ids
+     */
+    private function applyTo(iterable $models, array &$given): void
     {
         $eloquent = [];
         foreach ($models as $model) {
@@ -60,8 +76,26 @@ final readonly class LoadPlan
         foreach ($byClass as $group) {
             $loads = $this->loadsOf($group[0]);
 
+            if ($loads === [] && $this->callbacks === []) {
+                continue;
+            }
+
+            $collection = new Collection($group);
             if ($loads !== []) {
-                (new Collection($group))->loadMissing($loads);
+                $collection->loadMissing($loads);
+            }
+
+            foreach ($this->callbacks as $callback) {
+                $id = spl_object_id($callback);
+                $new = $collection->filter(static fn(Model $model): bool => !isset($given[$id][spl_object_id($model)]));
+                if ($new->isEmpty()) {
+                    continue;
+                }
+
+                foreach ($new as $model) {
+                    $given[$id][spl_object_id($model)] = true;
+                }
+                $callback($new->values());
             }
         }
 
@@ -72,7 +106,7 @@ final readonly class LoadPlan
             }
 
             foreach ($plans as $plan) {
-                $plan->apply($related);
+                $plan->applyTo($related, $given);
             }
         }
     }

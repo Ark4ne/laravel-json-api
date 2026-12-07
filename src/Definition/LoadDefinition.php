@@ -8,20 +8,24 @@ use Closure;
 
 /**
  * The Eloquent relations loaded to render a relationship (`withLoad()`): its roots for the linkage, every path when it is
- * included.
+ * included. Or those loaded to render a value (`->withLoad()` on an attribute or a meta): every path, or a closure given
+ * the models (`$callback`).
  *
- * Constraints are closures and stay out of the definition, which must remain serializable: only the paths they
- * constrain are recorded, and the renderer reads the closures from the resource at runtime.
+ * Constraints and callbacks are closures and stay out of the definition, which must remain serializable: only the paths
+ * they constrain, and whether there is a callback, are recorded; the `LoadPlanner` reads the closures from the hooks run
+ * for the response.
  */
 final readonly class LoadDefinition
 {
     /**
      * @param list<string> $paths Relation paths relative to the resource (`comments`, `comments.author`)
      * @param list<string> $constrained The paths among `$paths` loaded with a constraint closure
+     * @param bool $callback Whether a closure is given the models instead (a value only: `fn(Collection $models) => …`)
      */
     private function __construct(
         public array $paths,
         public array $constrained,
+        public bool $callback = false,
     ) {}
 
     /**
@@ -44,9 +48,38 @@ final readonly class LoadDefinition
         );
     }
 
+    /**
+     * A load given the models by a closure (`withLoad(fn(Collection $models) => …)` on a value).
+     */
+    public static function callback(): self
+    {
+        return new self([], [], true);
+    }
+
     public function isEmpty(): bool
     {
-        return $this->paths === [];
+        return $this->paths === [] && !$this->callback;
+    }
+
+    /**
+     * The load declared with `withLoad()` by a value: a relation path or a list of them, constrained paths as for a
+     * relationship, or a closure given the models.
+     *
+     * @param string|array<array-key, mixed>|Closure $load
+     *
+     * @internal
+     */
+    public static function fromValue(string|array|Closure $load): self
+    {
+        if ($load instanceof Closure) {
+            return self::callback();
+        }
+
+        $paths = [];
+        $constraints = [];
+        self::collect($load, null, $paths, $constraints);
+
+        return self::of($paths, array_keys($constraints));
     }
 
     /**
@@ -111,11 +144,11 @@ final readonly class LoadDefinition
     /**
      * Rebuilds a definition exported with `var_export()` (compiled definitions).
      *
-     * @param array{paths: list<string>, constrained: list<string>} $properties
+     * @param array{paths: list<string>, constrained: list<string>, callback?: bool} $properties
      */
     public static function __set_state(array $properties): self
     {
-        return new self($properties['paths'], $properties['constrained']);
+        return new self($properties['paths'], $properties['constrained'], $properties['callback'] ?? false);
     }
 
     /**

@@ -18,7 +18,7 @@
     ],
     "require": {
         "php": "^8.3",
-        "ark4ne/laravel-api-revisions": "^1.0",
+        "ark4ne/laravel-api-revisions": "^1.1",
         "illuminate/collections": "^12.46 || ^13.0",
         "illuminate/console": "^12.46 || ^13.0",
         "illuminate/http": "^12.46 || ^13.0",

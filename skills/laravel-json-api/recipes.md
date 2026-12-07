@@ -352,6 +352,43 @@ final class ReactionResource extends JsonApiResource
 }
 ```
 
+## Viewer-dependent flag and aggregates
+
+`is_liked` for the authenticated user, and a count, are loaded in batch whether the posts are primary data
+(`GET /posts`) or included (`GET /users/1?include=posts`). There is one query per value and per level, and none when
+`fields[posts]` leaves the value out.
+
+```php
+use Illuminate\Database\Eloquent\Collection;
+
+final class PostResource extends JsonApiResource
+{
+    public function toAttributes(Request $request): iterable
+    {
+        return [
+            'title' => $this->string(),
+            'is_liked' => $this->bool()
+                ->withLoad(fn(Collection $posts) => $posts->loadExists([
+                    'likes as is_liked' => fn($likes) => $likes->whereBelongsTo($request->user()),
+                ]))
+                ->whenHas(),
+        ];
+    }
+
+    protected function toResourceMeta(Request $request): iterable
+    {
+        return [
+            'comments' => $this->integer('comments_count')
+                ->withLoad(fn(Collection $posts) => $posts->loadCount('comments'))
+                ->whenHas(),
+        ];
+    }
+}
+```
+
+The closures read `$request`, never `$this->resource`: they run once for all the models of a level. `->whenHas()` leaves
+the value out where nothing loaded it.
+
 ## Collection with document meta
 
 A collection class of its own adds the top-level `meta` of the whole collection; it wins over the `toDocumentMeta()`

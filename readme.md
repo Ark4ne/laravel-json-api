@@ -913,6 +913,18 @@ level, never one per resource.
   reaching its related resources (`comments` of `['comments', 'comments.user']`).
 - A relation already loaded (`$post->load('comments')`) is not loaded again. Resources that are not Eloquent models
   (arrays, objects) are read as they are.
+- An attribute or a meta that needs what its model does not hold (an aggregate, a flag depending on the viewer)
+  declares its own load, run in batch at every level its resource is rendered at, and only when the value is rendered
+  (sparse fieldset, revision). It takes paths, constrained paths, or a closure given the Eloquent collection of the
+  models of a level:
+
+```php
+'is_liked' => $this->bool()
+    ->withLoad(fn(Collection $posts) => $posts->loadExists([
+        'likes as is_liked' => fn($likes) => $likes->whereBelongsTo($request->user()),
+    ]))
+    ->whenHas(),
+```
 
 `relationship.linkage` says when a relationship that is not included renders its `data` (its `links` and `meta` are
 rendered in every case):

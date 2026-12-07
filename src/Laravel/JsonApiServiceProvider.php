@@ -20,6 +20,7 @@ use Ark4ne\JsonApi\Context\CurrentRevision;
 use Ark4ne\JsonApi\Context\JsonApiContext;
 use Ark4ne\JsonApi\Descriptors\Schemas\Conditions;
 use Ark4ne\JsonApi\Descriptors\Schemas\SchemaTypes;
+use Ark4ne\JsonApi\Descriptors\Schemas\ValueLoads;
 use Ark4ne\JsonApi\Exceptions\InvalidConfigurationException;
 use Ark4ne\JsonApi\Http\Errors\ErrorRenderer;
 use Ark4ne\JsonApi\Http\Errors\ErrorRenderers;
@@ -85,6 +86,7 @@ final class JsonApiServiceProvider extends ServiceProvider
         $this->app->register(RevisionsServiceProvider::class);
         SchemaTypes::register();
         Conditions::register();
+        ValueLoads::register();
         // The rules of JSON:API in the check of the base (`revision:check`).
         $this->app->tag([ResourceCheck::class], RevisionsServiceProvider::CHECKS);
 

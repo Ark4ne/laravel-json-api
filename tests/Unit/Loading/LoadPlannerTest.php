@@ -11,6 +11,7 @@ use Ark4ne\JsonApi\Loading\LoadPlanner;
 use Ark4ne\JsonApi\Resources\JsonApiResource;
 use Ark4ne\JsonApi\Support\Diagnostic;
 use Closure;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Test\app\Http\Resources\Revisions\PostResource;
@@ -20,6 +21,7 @@ use Test\TestCase;
 use Test\Unit\Compilation\Fixtures\CountedHooksResource;
 use Test\Unit\Http\Rules\Fixtures\LifetimeHolderResource;
 use Test\Unit\Loading\Fixtures\DeltaResource;
+use Test\Unit\Loading\Fixtures\ValueLoadsResource;
 use Test\Unit\Rendering\Fixtures\Contexts;
 use Test\Unit\Resources\Fixtures\AlphaResource;
 
@@ -248,5 +250,138 @@ class LoadPlannerTest extends TestCase
 
         self::assertSame([], $initial->relations);
         self::assertSame([], $head->relations);
+    }
+
+    public function test_the_values_rendered_load_their_paths_and_give_their_closures(): void
+    {
+        Definitions::configure(Configuration::defaults()->withRevisions(ApiRevision::class));
+
+        $plan = (new LoadPlanner())->plan(ValueLoadsResource::class, Contexts::of('viewer=7&min=2'));
+
+        // `secret` is rendered only when the fieldset names it.
+        self::assertSame(['user', 'comments'], array_keys($plan->relations));
+        self::assertNull($plan->relations['user']);
+        self::assertInstanceOf(Closure::class, $plan->relations['comments']);
+        self::assertSame('2', ($plan->relations['comments'])(null));
+        // The attributes first, then the meta: each closure reads the request of the response.
+        self::assertSame(['7', 'meta:7'], array_map(static fn(Closure $callback): mixed => $callback(new Collection()), $plan->callbacks));
+    }
+
+    public function test_a_value_left_out_by_the_sparse_fieldset_loads_nothing(): void
+    {
+        Definitions::configure(Configuration::defaults()->withRevisions(ApiRevision::class));
+
+        $plan = (new LoadPlanner())->plan(ValueLoadsResource::class, Contexts::of('fields[value-loads]=title&viewer=7'));
+
+        self::assertEquals(['user' => null], $plan->relations);
+        // The meta are not restricted by the fieldset.
+        self::assertSame(['meta:7'], array_map(static fn(Closure $callback): mixed => $callback(new Collection()), $plan->callbacks));
+    }
+
+    public function test_a_value_rendered_only_when_the_fieldset_names_it_loads_when_named(): void
+    {
+        Definitions::configure(Configuration::defaults()->withRevisions(ApiRevision::class));
+
+        $plan = (new LoadPlanner())->plan(ValueLoadsResource::class, Contexts::of('fields[value-loads]=secret'));
+
+        self::assertEquals(['user' => null, 'user.posts' => null], $plan->relations);
+    }
+
+    public function test_a_value_absent_from_the_revision_loads_nothing(): void
+    {
+        Definitions::configure(Configuration::defaults()->withRevisions(ApiRevision::class));
+
+        $plan = (new LoadPlanner())->plan(ValueLoadsResource::class, Contexts::at(ApiRevision::Initial, 'fields[value-loads]=heading,liked&viewer=7'));
+
+        // `liked` does not exist at the revision: only `heading` (`title`) and the meta load.
+        self::assertEquals(['user' => null], $plan->relations);
+        self::assertSame(['meta:7'], array_map(static fn(Closure $callback): mixed => $callback(new Collection()), $plan->callbacks));
+    }
+
+    public function test_the_values_of_an_included_level_are_planned_under_it(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            protected function toRelationships(Request $request): iterable
+            {
+                return ['posts' => $this->many(ValueLoadsResource::class)];
+            }
+        };
+        Definitions::configure(Configuration::defaults()->withRevisions(ApiRevision::class));
+
+        $plan = (new LoadPlanner())->plan($resource::class, Contexts::of('include=posts&fields[value-loads]=title&viewer=7'));
+
+        self::assertSame([], $plan->callbacks);
+        $posts = $plan->nested['posts'][0] ?? null;
+        self::assertInstanceOf(LoadPlan::class, $posts);
+        self::assertEquals(['user' => null], $posts->relations);
+        self::assertCount(1, $posts->callbacks);
+    }
+
+    public function test_a_value_loading_a_path_a_relationship_loads_with_another_constraint_keeps_the_first_with_a_diagnostic(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            public function toAttributes(Request $request): iterable
+            {
+                return ['commented' => $this->bool()->withLoad('comments')];
+            }
+
+            protected function toRelationships(Request $request): iterable
+            {
+                return ['comments' => $this->many(DeltaResource::class)->withLoad(['comments' => static fn($query) => $query])];
+            }
+        };
+        $context = Contexts::of();
+
+        $plan = (new LoadPlanner())->plan($resource::class, $context);
+
+        self::assertInstanceOf(Closure::class, $plan->relations['comments']);
+        self::assertSame([LoadPlanner::LOAD_CONFLICT], array_map(
+            static fn(Diagnostic $diagnostic) => $diagnostic->code,
+            $context->diagnostics->all(),
+        ));
+        // Named as by `jsonapi:check`: an attribute and a relationship may have the same name.
+        self::assertSame('attributes.commented', $context->diagnostics->all()[0]->subject);
+    }
+
+    public function test_a_closure_given_by_the_response_is_run_in_place_of_the_paths_of_the_definition(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            public function toAttributes(Request $request): iterable
+            {
+                return [
+                    // The definition, compiled with a neutral request, records the path.
+                    'liked' => $this->bool()->withLoad(
+                        $request->query('viewer') === null ? 'likes' : static fn(Collection $posts): mixed => 'liked',
+                    ),
+                    'score' => $this->integer()->withLoad(static fn(Collection $posts): mixed => 'score'),
+                ];
+            }
+        };
+
+        $plan = (new LoadPlanner())->plan($resource::class, Contexts::of('viewer=7'));
+
+        self::assertSame([], $plan->relations);
+        self::assertSame(['liked', 'score'], array_map(static fn(Closure $callback): mixed => $callback(new Collection()), $plan->callbacks));
+    }
+
+    public function test_the_hooks_of_a_class_whose_values_load_only_paths_do_not_run_to_plan(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            public static int $runs = 0;
+
+            public function toAttributes(Request $request): iterable
+            {
+                self::$runs++;
+
+                return ['title' => $this->string()->withLoad(['comments', 'comments.author'])];
+            }
+        };
+        Definitions::for($resource::class);
+        $runs = $resource::$runs;
+
+        $plan = (new LoadPlanner())->plan($resource::class, Contexts::of());
+
+        self::assertSame($runs, $resource::$runs);
+        self::assertEquals(['comments' => null, 'comments.author' => null], $plan->relations);
     }
 }
