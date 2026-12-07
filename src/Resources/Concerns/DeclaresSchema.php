@@ -331,15 +331,48 @@ trait DeclaresSchema
             $relationship = $declared[$key] ?? null;
             if ($relationship instanceof RelationshipSchema) {
                 $relation = $relationship->relationAt($field);
-                $described[] = [
-                    // Described under its name of the code (its source, its guessed resource), named as the revision does.
-                    $relation->definition($key)->name($field->name)->conditional($field->conditional || $relation->isConditional()),
-                    $relation->loadConstraints(),
-                ];
+                // Described under its name of the code (its source, its guessed resource), named as the revision does.
+                $described[] = $relation->definition($key)->name($field->name)->conditional($field->conditional || $relation->isConditional());
             }
         }
 
         return $described;
+    }
+
+    /**
+     * The constraints of the eager-loads of the resources of this class in `$context`: its hooks run for the response,
+     * with its request, on an instance whose model is a probe (docs/architecture.md §7).
+     *
+     * @internal Read by the `LoadPlanner`.
+     *
+     * @return array<string, array<string, Closure>>
+     *
+     * @throws DefinitionException when a member is not a descriptor of the base
+     */
+    public static function loadConstraintsIn(JsonApiContext $context): array
+    {
+        $resource = static::newDefinitionSource(Probe::root());
+        $resource->renderingContext = $context;
+        $declared = $resource->describeSchema($context->request)['relationships']->children();
+
+        // No revision is the head of the application, as for its definition.
+        $shape = $context->projection->shapes->for(static::class, DeclarationKind::Response, $context->revision ?? Definitions::head());
+        $relationships = $shape->field('relationships')->children
+            ?? throw DefinitionException::cannotCompile(static::class, new LogicException('The shape has no [relationships] object.'));
+
+        $constraints = [];
+        foreach ($relationships->fields as $key => $field) {
+            $relationship = $declared[$key] ?? null;
+            if ($relationship instanceof RelationshipSchema) {
+                // The relation in force at the revision, under the name the revision gives the relationship.
+                $loads = $relationship->relationAt($field)->loadConstraints();
+                if ($loads !== []) {
+                    $constraints[$field->name] = $loads;
+                }
+            }
+        }
+
+        return $constraints;
     }
 
     /**

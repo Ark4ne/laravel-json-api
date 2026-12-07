@@ -16,7 +16,6 @@ use Ark4ne\JsonApi\Definition\DefinitionSource;
 use Ark4ne\JsonApi\Definition\JsonApiSince;
 use Ark4ne\JsonApi\Definition\JsonApiUntil;
 use Ark4ne\JsonApi\Definition\Lifetime;
-use Ark4ne\JsonApi\Definition\RelationshipDefinition;
 use Ark4ne\JsonApi\Definition\ResourceDefinition;
 use Ark4ne\JsonApi\Exceptions\DefinitionException;
 use Ark4ne\JsonApi\Support\Diagnostic;
@@ -109,7 +108,7 @@ final readonly class DefinitionCompiler
                 ->values($attributes, self::object($shape, 'meta'), self::object($shape, 'documentMeta'))
                 // What the shape does not hold: the fields rendered only when the sparse fieldset names them.
                 ->sparse(...array_values(array_intersect_key($names, array_flip($class::sparseAttributes()))))
-                ->relationships(...array_map(static fn(array $relationship): RelationshipDefinition => $relationship[0], $described))
+                ->relationships(...$described)
                 ->fieldNames([...$names, ...self::names($relationships)]);
         } catch (Throwable $e) {
             $diagnostics->error(self::INVALID_DECLARATION, self::notCompiled($e));
@@ -188,33 +187,6 @@ final readonly class DefinitionCompiler
         }
 
         return $definitions;
-    }
-
-    /**
-     * The constraints of the eager-loads declared by a resource, by relationship name (that of `$revision`) then by
-     * relation path: what the definition leaves out because closures are not serializable.
-     *
-     * @param class-string<DefinitionSource> $class
-     *
-     * @return array<string, array<string, Closure>>
-     */
-    public function loadConstraints(string $class, ?Revision $revision = null): array
-    {
-        $class = $this->source($class);
-
-        try {
-            $shape = $this->projection->shapes->for($class, DeclarationKind::Response, $revision ?? $this->head());
-            $described = $class::describeRelationshipsAt(self::object($shape, 'relationships'));
-        } catch (Throwable) {
-            return [];
-        }
-
-        $constraints = [];
-        foreach ($described as [$relationship, $loads]) {
-            $constraints[$relationship->name] = $loads;
-        }
-
-        return array_filter($constraints);
     }
 
     /**

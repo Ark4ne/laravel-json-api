@@ -11,7 +11,6 @@ use Ark4ne\JsonApi\Compilation\Projection;
 use Ark4ne\JsonApi\Configuration\Configuration;
 use Ark4ne\JsonApi\Definition\ResourceDefinition;
 use Ark4ne\JsonApi\Exceptions\DefinitionException;
-use Closure;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 use Test\app\Revisions\ApiRevision;
@@ -77,8 +76,6 @@ final class DefinitionsTest extends TestCase
 
         self::assertNotNull(Definitions::for(CountedHooksResource::class)->attribute('title'));
         self::assertNotNull(Definitions::for(CountedHooksResource::class, ApiRevision::Initial)->attribute('name'));
-        self::assertSame(['parent'], array_keys(Definitions::loadConstraints(CountedHooksResource::class)));
-        self::assertSame(['parent'], array_keys(Definitions::loadConstraints(CountedHooksResource::class, ApiRevision::Initial)));
 
         self::assertSame([1, 1], CountedHooksResource::runs());
 
@@ -233,14 +230,6 @@ final class DefinitionsTest extends TestCase
         self::assertSame('preloaded', Definitions::for(TypedResource::class)->type);
     }
 
-    public function test_load_constraints_are_kept_by_class(): void
-    {
-        $constraints = Definitions::loadConstraints(TypedResource::class);
-
-        self::assertInstanceOf(Closure::class, $constraints['comments']['comments'] ?? null);
-        self::assertSame([], Definitions::loadConstraints(BlogPostResource::class));
-    }
-
     public function test_the_declared_type_follows_the_configuration_set_at_boot(): void
     {
         self::assertSame('blog-post', Definitions::declaredType(BlogPostResource::class));
@@ -339,15 +328,6 @@ final class DefinitionsTest extends TestCase
         self::assertTrue(Definitions::exists(TeacherResource::class, ApiRevision::Labels));
         self::assertFalse(Definitions::exists(TeacherResource::class, ApiRevision::UsersReplaceTeachers));
         self::assertFalse(Definitions::exists(TeacherResource::class, null));
-    }
-
-    public function test_load_constraints_follow_the_renamed_relationship(): void
-    {
-        Definitions::configure(Configuration::defaults()->withRevisions(ApiRevision::class));
-
-        self::assertSame(['remarks'], array_keys(Definitions::loadConstraints(ProfileResource::class)));
-        self::assertSame(['comments'], array_keys(Definitions::loadConstraints(ProfileResource::class, ApiRevision::Initial)));
-        self::assertSame(['remarks'], array_keys(Definitions::loadConstraints(ProfileResource::class, ApiRevision::Labels)));
     }
 
     public function test_flush_empties_the_definitions_of_the_revisions(): void
