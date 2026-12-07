@@ -16,6 +16,7 @@ use Ark4ne\JsonApi\Definition\DefinitionSource;
 use Ark4ne\JsonApi\Definition\JsonApiSince;
 use Ark4ne\JsonApi\Definition\JsonApiUntil;
 use Ark4ne\JsonApi\Definition\Lifetime;
+use Ark4ne\JsonApi\Definition\LoadDefinition;
 use Ark4ne\JsonApi\Definition\ResourceDefinition;
 use Ark4ne\JsonApi\Exceptions\DefinitionException;
 use Ark4ne\JsonApi\Support\Diagnostic;
@@ -23,6 +24,7 @@ use Ark4ne\JsonApi\Support\DiagnosticLevel;
 use Ark4ne\JsonApi\Support\Diagnostics;
 use Ark4ne\JsonApi\Support\Probe;
 use Closure;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\MergeValue;
 use LogicException;
@@ -49,6 +51,15 @@ final readonly class DefinitionCompiler
 
     /** The values of the resource cannot be compiled (a member that is not a descriptor, an invalid history). */
     public const INVALID_DECLARATION = 'invalid-declaration';
+
+    /** Two members load the same relation path, one of them with a constraint: the first one is loaded. */
+    public const LOAD_CONFLICT = 'load-conflict';
+
+    /** A value declares a load where nothing loads it (`->withLoad()` in `toMeta()`). */
+    public const LOAD_IGNORED = 'load-ignored';
+
+    /** A value declares a load on a resource whose model (`#[JsonApiModel]`) is not an Eloquent model. */
+    public const LOAD_WITHOUT_ELOQUENT = 'load-without-eloquent';
 
     public function __construct(
         private Configuration $configuration,
@@ -102,14 +113,19 @@ final readonly class DefinitionCompiler
             $relationships = self::object($shape, 'relationships');
             $described = $class::describeRelationshipsAt($relationships);
 
+            $meta = self::object($shape, 'meta');
+            $documentMeta = self::object($shape, 'documentMeta');
             $names = self::names($attributes);
 
             $definition = $definition
-                ->values($attributes, self::object($shape, 'meta'), self::object($shape, 'documentMeta'))
-                // What the shape does not hold: the fields rendered only when the sparse fieldset names them.
+                ->values($attributes, $meta, $documentMeta)
+                // What the shape does not hold: the fields rendered only when the sparse fieldset names them, the loads.
                 ->sparse(...array_values(array_intersect_key($names, array_flip($class::sparseAttributes()))))
                 ->relationships(...$described)
+                ->loads($class::describeLoadsAt('attributes', $attributes), $class::describeLoadsAt('meta', $meta))
                 ->fieldNames([...$names, ...self::names($relationships)]);
+
+            self::checkLoads($definition, $class::describeLoadsAt('documentMeta', $documentMeta), $class::declaredModel(), $diagnostics);
         } catch (Throwable $e) {
             $diagnostics->error(self::INVALID_DECLARATION, self::notCompiled($e));
         }
@@ -273,6 +289,68 @@ final readonly class DefinitionCompiler
         }
 
         return $links;
+    }
+
+    /**
+     * The findings on the loads of the members: a relation path two members load, one of them with a constraint (the
+     * `LoadPlanner` keeps the first one when both are rendered); a load in the meta of the document, which nothing
+     * loads; a load of a value of a resource whose model is not an Eloquent model.
+     *
+     * @param array<string, LoadDefinition> $documentMeta The loads of the meta of the document, by name
+     * @param class-string|null $model The model the resource declares (`#[JsonApiModel]`)
+     */
+    private static function checkLoads(ResourceDefinition $definition, array $documentMeta, ?string $model, Diagnostics $diagnostics): void
+    {
+        $members = [];
+        foreach ($definition->relationships as $name => $relationship) {
+            $members["relationships.{$name}"] = $relationship->load;
+        }
+        foreach ($definition->attributeLoads as $name => $load) {
+            $members["attributes.{$name}"] = $load;
+        }
+        foreach ($definition->metaLoads as $name => $load) {
+            $members["meta.{$name}"] = $load;
+        }
+
+        // Whether each path is constrained, by the first member loading it.
+        $loaded = [];
+        foreach ($members as $member => $load) {
+            foreach ($load->paths as $path) {
+                $constrained = in_array($path, $load->constrained, true);
+                if (!array_key_exists($path, $loaded)) {
+                    $loaded[$path] = $constrained;
+                } elseif ($constrained || $loaded[$path]) {
+                    $diagnostics->warning(
+                        self::LOAD_CONFLICT,
+                        "{$member} loads `{$path}` with another constraint than a member declared before it, whose load is "
+                        . 'kept when both are rendered: read them from distinct relations.',
+                        $member,
+                    );
+                }
+            }
+        }
+
+        foreach (array_keys($documentMeta) as $name) {
+            $diagnostics->warning(
+                self::LOAD_IGNORED,
+                "documentMeta.{$name} declares a load (withLoad()), never run: only the attributes and the meta of the "
+                . 'resource object load. Load it before rendering the document.',
+                "documentMeta.{$name}",
+            );
+        }
+
+        if ($model !== null && !is_a($model, Model::class, true)) {
+            foreach ($members as $member => $load) {
+                if (!str_starts_with($member, 'relationships.')) {
+                    $diagnostics->warning(
+                        self::LOAD_WITHOUT_ELOQUENT,
+                        "{$member} declares a load (withLoad()), never run: the model of the resource [{$model}] is not "
+                        . 'an Eloquent model.',
+                        $member,
+                    );
+                }
+            }
+        }
     }
 
     private static function notCompiled(Throwable $e): string

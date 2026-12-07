@@ -18,11 +18,14 @@ use Ark4ne\JsonApi\Context\ResponseCache;
 use Ark4ne\JsonApi\Definition\DescribesRelationship;
 use Ark4ne\JsonApi\Definition\JsonApiSince;
 use Ark4ne\JsonApi\Definition\JsonApiUntil;
+use Ark4ne\JsonApi\Definition\LoadDefinition;
 use Ark4ne\JsonApi\Descriptors\Relations\RelationRaw;
 use Ark4ne\JsonApi\Descriptors\Schemas\Conditions;
 use Ark4ne\JsonApi\Descriptors\Schemas\MixedSchema;
 use Ark4ne\JsonApi\Descriptors\Schemas\RelationshipSchema;
+use Ark4ne\JsonApi\Descriptors\Schemas\ValueLoads;
 use Ark4ne\JsonApi\Exceptions\DefinitionException;
+use Ark4ne\JsonApi\Loading\ResponseLoads;
 use Ark4ne\JsonApi\Rendering\ResourcePlan;
 use Ark4ne\JsonApi\Resources\JsonApiResource;
 use Ark4ne\JsonApi\Support\Memo;
@@ -340,28 +343,27 @@ trait DeclaresSchema
     }
 
     /**
-     * The constraints of the eager-loads of the resources of this class in `$context`: its hooks run for the response,
+     * The closures of the eager-loads of the resources of this class in `$context`: its hooks run for the response,
      * with its request, on an instance whose model is a probe (docs/architecture.md §7).
      *
      * @internal Read by the `LoadPlanner`.
      *
-     * @return array<string, array<string, Closure>>
-     *
      * @throws DefinitionException when a member is not a descriptor of the base
      */
-    public static function loadConstraintsIn(JsonApiContext $context): array
+    public static function loadsIn(JsonApiContext $context): ResponseLoads
     {
         $resource = static::newDefinitionSource(Probe::root());
         $resource->renderingContext = $context;
-        $declared = $resource->describeSchema($context->request)['relationships']->children();
+        $schema = $resource->describeSchema($context->request);
 
         // No revision is the head of the application, as for its definition.
         $shape = $context->projection->shapes->for(static::class, DeclarationKind::Response, $context->revision ?? Definitions::head());
-        $relationships = $shape->field('relationships')->children
-            ?? throw DefinitionException::cannotCompile(static::class, new LogicException('The shape has no [relationships] object.'));
+        $children = static fn(string $object): Shape => $shape->field($object)->children
+            ?? throw DefinitionException::cannotCompile(static::class, new LogicException("The shape has no [{$object}] object."));
 
+        $declared = $schema['relationships']->children();
         $constraints = [];
-        foreach ($relationships->fields as $key => $field) {
+        foreach ($children('relationships')->fields as $key => $field) {
             $relationship = $declared[$key] ?? null;
             if ($relationship instanceof RelationshipSchema) {
                 // The relation in force at the revision, under the name the revision gives the relationship.
@@ -372,7 +374,56 @@ trait DeclaresSchema
             }
         }
 
-        return $constraints;
+        return new ResponseLoads(
+            $constraints,
+            self::valueLoadClosures($schema['attributes'], $children('attributes')),
+            self::valueLoadClosures($schema['meta'], $children('meta')),
+        );
+    }
+
+    /**
+     * @internal
+     */
+    public static function describeLoadsAt(string $object, Shape $fields): array
+    {
+        $declared = self::probeSchema()[$object]->children();
+
+        $loads = [];
+        foreach ($fields->fields as $key => $field) {
+            // The load of the descriptor of the head: the value of an older revision is read from it, then converted.
+            $load = isset($declared[$key]) ? ValueLoads::of($declared[$key]) : null;
+            if ($load !== null) {
+                $loads[$field->name] = LoadDefinition::fromValue($load);
+            }
+        }
+
+        return $loads;
+    }
+
+    /**
+     * The closures of the loads of the values of an object, by name at the revision of `$fields`: the closure given the
+     * models, or the constraints by relation path; a value without closure is left out.
+     *
+     * @return array<string, array<string, Closure>|Closure>
+     */
+    private static function valueLoadClosures(ObjectSchema $object, Shape $fields): array
+    {
+        $declared = $object->children();
+
+        $closures = [];
+        foreach ($fields->fields as $key => $field) {
+            $load = isset($declared[$key]) ? ValueLoads::of($declared[$key]) : null;
+            $closures[$field->name] = match (true) {
+                $load instanceof Closure => $load,
+                is_array($load) => LoadDefinition::constraintsOf($load),
+                default => [],
+            };
+            if ($closures[$field->name] === []) {
+                unset($closures[$field->name]);
+            }
+        }
+
+        return $closures;
     }
 
     /**

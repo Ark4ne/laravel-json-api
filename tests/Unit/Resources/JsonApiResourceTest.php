@@ -15,6 +15,7 @@ use Test\app\Revisions\ProfileResource;
 use Test\Support\Stub;
 use Test\TestCase;
 use Test\Unit\Compilation\Fixtures\TypedResource;
+use Test\Unit\Loading\Fixtures\ValueLoadsResource;
 use Test\Unit\Rendering\Fixtures\Contexts;
 
 class JsonApiResourceTest extends TestCase
@@ -223,7 +224,7 @@ class JsonApiResourceTest extends TestCase
 
     public function test_load_constraints_give_the_closures_left_out_of_the_definition(): void
     {
-        $constraints = TypedResource::loadConstraintsIn(Contexts::of());
+        $constraints = TypedResource::loadsIn(Contexts::of())->relationships;
 
         self::assertSame(['comments'], array_keys($constraints));
         self::assertInstanceOf(Closure::class, $constraints['comments']['comments'] ?? null);
@@ -233,8 +234,25 @@ class JsonApiResourceTest extends TestCase
     {
         Definitions::configure(Configuration::defaults()->withRevisions(ApiRevision::class));
 
-        self::assertSame(['remarks'], array_keys(ProfileResource::loadConstraintsIn(Contexts::at(null))));
-        self::assertSame(['comments'], array_keys(ProfileResource::loadConstraintsIn(Contexts::at(ApiRevision::Initial))));
-        self::assertSame(['remarks'], array_keys(ProfileResource::loadConstraintsIn(Contexts::at(ApiRevision::Labels))));
+        self::assertSame(['remarks'], array_keys(ProfileResource::loadsIn(Contexts::at(null))->relationships));
+        self::assertSame(['comments'], array_keys(ProfileResource::loadsIn(Contexts::at(ApiRevision::Initial))->relationships));
+        self::assertSame(['remarks'], array_keys(ProfileResource::loadsIn(Contexts::at(ApiRevision::Labels))->relationships));
+    }
+
+    public function test_value_loads_give_their_closures_by_name_at_the_revision(): void
+    {
+        Definitions::configure(Configuration::defaults()->withRevisions(ApiRevision::class));
+
+        $head = ValueLoadsResource::loadsIn(Contexts::at(null, 'viewer=7&min=2'));
+        $initial = ValueLoadsResource::loadsIn(Contexts::at(ApiRevision::Initial));
+
+        // The paths without constraint are those of the definition: only the closures are given.
+        self::assertSame(['liked', 'score'], array_keys($head->attributes));
+        self::assertInstanceOf(Closure::class, $head->attributes['liked']);
+        self::assertSame('7', ($head->attributes['liked'])(new \Illuminate\Database\Eloquent\Collection()));
+        self::assertIsArray($head->attributes['score']);
+        self::assertSame('2', ($head->attributes['score']['comments'])(null));
+        self::assertSame(['likes'], array_keys($head->meta));
+        self::assertSame(['score'], array_keys($initial->attributes));
     }
 }

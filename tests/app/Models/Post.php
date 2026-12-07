@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Test\app\Enums\State;
 use Test\app\Factories\PostFactory;
 
@@ -23,6 +24,7 @@ use Test\app\Factories\PostFactory;
  *
  * @property-read User $user
  * @property-read \Illuminate\Database\Eloquent\Collection<int, Comment> $comments
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, Like> $likes
  */
 class Post extends Model
 {
@@ -53,5 +55,13 @@ class Post extends Model
     public function comments(): HasMany
     {
         return $this->hasMany(Comment::class, 'post_id');
+    }
+
+    /**
+     * @return MorphMany<Like, $this>
+     */
+    public function likes(): MorphMany
+    {
+        return $this->morphMany(Like::class, 'likeable');
     }
 }

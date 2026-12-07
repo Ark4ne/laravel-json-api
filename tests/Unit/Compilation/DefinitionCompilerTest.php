@@ -10,8 +10,10 @@ use Ark4ne\JsonApi\Compilation\DefinitionCompiler;
 use Ark4ne\JsonApi\Configuration\Configuration;
 use Ark4ne\JsonApi\Configuration\Linkage;
 use Ark4ne\JsonApi\Definition\Cardinality;
+use Ark4ne\JsonApi\Definition\LoadDefinition;
 use Ark4ne\JsonApi\Definition\ResourceDefinition;
 use Ark4ne\JsonApi\Exceptions\DefinitionException;
+use Ark4ne\JsonApi\Resources\Attributes\JsonApiModel;
 use Ark4ne\JsonApi\Resources\JsonApiResource;
 use Ark4ne\JsonApi\Support\Diagnostic;
 use Ark4ne\JsonApi\Support\DiagnosticLevel;
@@ -34,6 +36,7 @@ use Test\Unit\Compilation\Fixtures\FailingHookResource;
 use Test\Unit\Compilation\Fixtures\OverriddenTypeResource;
 use Test\Unit\Compilation\Fixtures\PrefixedTypeNaming;
 use Test\Unit\Compilation\Fixtures\TypedResource;
+use Test\Unit\Loading\Fixtures\ValueLoadsResource;
 
 final class DefinitionCompilerTest extends TestCase
 {
@@ -432,5 +435,106 @@ final class DefinitionCompilerTest extends TestCase
         $this->expectExceptionMessage(MemberResource::class);
 
         $this->compile(MemberResource::class, self::revised(), ApiRevision::Initial);
+    }
+
+    public function test_values_record_their_loads_without_closures_by_name_at_the_revision(): void
+    {
+        $head = $this->compile(ValueLoadsResource::class, self::revised());
+        $initial = $this->compile(ValueLoadsResource::class, self::revised(), ApiRevision::Initial);
+
+        self::assertEquals([
+            'title' => LoadDefinition::of(['user']),
+            'liked' => LoadDefinition::callback(),
+            'score' => LoadDefinition::of(['comments'], ['comments']),
+            'secret' => LoadDefinition::of(['user', 'user.posts']),
+        ], $head->attributeLoads);
+        self::assertEquals(['likes' => LoadDefinition::callback()], $head->metaLoads);
+        // `liked` does not exist yet, `title` is named `heading`.
+        self::assertSame(['heading', 'score', 'secret'], array_keys($initial->attributeLoads));
+        self::assertSame([], $head->diagnostics);
+    }
+
+    public function test_a_resource_without_value_load_records_none(): void
+    {
+        $definition = $this->compile(TypedResource::class);
+
+        self::assertSame([], $definition->attributeLoads);
+        self::assertSame([], $definition->metaLoads);
+    }
+
+    public function test_a_value_loading_a_path_a_relationship_loads_with_a_constraint_gives_a_warning(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            public function toAttributes(Request $request): iterable
+            {
+                return [
+                    'commented' => $this->bool()->withLoad('comments'),
+                    'authored' => $this->bool()->withLoad('user'),
+                ];
+            }
+
+            protected function toRelationships(Request $request): iterable
+            {
+                return [
+                    'comments' => $this->many(CommentResource::class)->withLoad(['comments' => static fn($query) => $query]),
+                    'user' => $this->one(UserResource::class),
+                ];
+            }
+        };
+
+        $definition = $this->compile($resource::class);
+
+        self::assertSame([DefinitionCompiler::LOAD_CONFLICT], $this->codes($definition));
+        self::assertSame('attributes.commented', $definition->diagnostics[0]->subject);
+        self::assertSame(DiagnosticLevel::Warning, $definition->diagnostics[0]->level);
+    }
+
+    public function test_two_relationships_loading_a_path_one_with_a_constraint_give_a_warning(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            protected function toRelationships(Request $request): iterable
+            {
+                return [
+                    'comments' => $this->many(CommentResource::class),
+                    'recent' => $this->many(CommentResource::class, 'comments')
+                        ->withLoad(['comments' => static fn($query) => $query]),
+                ];
+            }
+        };
+
+        $definition = $this->compile($resource::class);
+
+        self::assertSame([DefinitionCompiler::LOAD_CONFLICT], $this->codes($definition));
+        self::assertSame('relationships.recent', $definition->diagnostics[0]->subject);
+    }
+
+    public function test_a_load_in_the_meta_of_the_document_gives_a_warning(): void
+    {
+        $resource = new class (null) extends JsonApiResource {
+            protected function toDocumentMeta(Request $request): iterable
+            {
+                return ['total' => $this->integer()->withLoad('comments')];
+            }
+        };
+
+        $definition = $this->compile($resource::class);
+
+        self::assertSame([DefinitionCompiler::LOAD_IGNORED], $this->codes($definition));
+        self::assertSame('documentMeta.total', $definition->diagnostics[0]->subject);
+    }
+
+    public function test_a_value_load_on_a_resource_whose_model_is_not_eloquent_gives_a_warning(): void
+    {
+        $resource = new #[JsonApiModel(stdClass::class)] class (null) extends JsonApiResource {
+            public function toAttributes(Request $request): iterable
+            {
+                return ['title' => $this->string()->withLoad('author')];
+            }
+        };
+
+        $definition = $this->compile($resource::class);
+
+        self::assertSame([DefinitionCompiler::LOAD_WITHOUT_ELOQUENT], $this->codes($definition));
+        self::assertSame('attributes.title', $definition->diagnostics[0]->subject);
     }
 }

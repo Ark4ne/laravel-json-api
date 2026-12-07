@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Ark4ne\JsonApi\Loading;
 
+use Ark4ne\JsonApi\Compilation\DefinitionCompiler;
 use Ark4ne\JsonApi\Compilation\Definitions;
 use Ark4ne\JsonApi\Configuration\Linkage;
 use Ark4ne\JsonApi\Configuration\SparseRelationships;
 use Ark4ne\JsonApi\Context\JsonApiContext;
 use Ark4ne\JsonApi\Definition\DefinitionSource;
+use Ark4ne\JsonApi\Definition\LoadDefinition;
 use Ark4ne\JsonApi\Definition\RelatedResource;
+use Ark4ne\JsonApi\Definition\RelationshipDefinition;
 use Ark4ne\JsonApi\Definition\ResourceDefinition;
 use Ark4ne\JsonApi\Exceptions\RenderingException;
 use Closure;
@@ -20,8 +23,8 @@ use Closure;
  */
 final readonly class LoadPlanner
 {
-    /** Two relationships load the same relation path with different constraints. */
-    public const LOAD_CONFLICT = 'load-conflict';
+    /** Two members load the same relation path with different constraints. */
+    public const LOAD_CONFLICT = DefinitionCompiler::LOAD_CONFLICT;
 
     /**
      * The plan of the resources of `$class` rendered in `$context`. For each relationship rendered (sparse fieldsets):
@@ -47,7 +50,8 @@ final readonly class LoadPlanner
 
         // The names, relations and related resources of the revision: the include paths are written in its names.
         $definition = Definitions::for($class, $context->revision);
-        $constraints = self::constraints($class, $definition, $context);
+        $loads = self::loads($class, $definition, $context);
+        $constraints = $loads->relationships;
         $filter = $context->configuration->sparseRelationships === SparseRelationships::Filter;
 
         $relations = [];
@@ -67,19 +71,7 @@ final readonly class LoadPlanner
             }
 
             foreach ($included ? $relationship->load->paths : $relationship->load->roots() as $path) {
-                $constraint = $constraints[$name][$path] ?? null;
-
-                if (!array_key_exists($path, $relations)) {
-                    $relations[$path] = $constraint;
-                } elseif ($relations[$path] !== $constraint) {
-                    // A relation is loaded once on a model: every relationship reading it sees the same models.
-                    $context->diagnostics->warning(
-                        self::LOAD_CONFLICT,
-                        "{$definition->type}.{$name} loads `{$path}` with another constraint than a relationship "
-                        . 'declared before it, whose load is kept: read them from distinct relations.',
-                        $name,
-                    );
-                }
+                self::add($relations, $path, $constraints[$name][$path] ?? null, $definition->type, $name, $context);
 
                 if ($path === $relationship->source) {
                     $sources[] = $path;
@@ -103,7 +95,7 @@ final readonly class LoadPlanner
                     }
 
                     $plan = $this->plan($resource, $context->withPath($name));
-                    $plans[] = new LoadPlan($plan->relations, $plan->sources, $plan->nested, $relationship->morphs, $related);
+                    $plans[] = new LoadPlan($plan->relations, $plan->sources, $plan->nested, $relationship->morphs, $related, $plan->callbacks);
                 }
             } elseif (!$relationship->isNative()) {
                 // A native resource is a leaf: nothing is planned under it.
@@ -121,35 +113,106 @@ final readonly class LoadPlanner
             }
         }
 
-        return new LoadPlan($relations, array_values(array_unique($sources)), $nested);
+        // The values rendered: the attributes the fieldset keeps, every meta of the resource object.
+        $callbacks = [];
+        foreach ($definition->attributeLoads as $name => $load) {
+            $rendered = $definition->isSparse($name)
+                ? $context->fields->requests($definition->type, $name)
+                : $context->fields->allows($definition->type, $name);
+            if ($rendered) {
+                self::addValue($relations, $callbacks, $load, $loads->attributes[$name] ?? null, $definition->type, $name, $context);
+            }
+        }
+        foreach ($definition->metaLoads as $name => $load) {
+            self::addValue($relations, $callbacks, $load, $loads->meta[$name] ?? null, $definition->type, "meta.{$name}", $context);
+        }
+
+        return new LoadPlan($relations, array_values(array_unique($sources)), $nested, callbacks: $callbacks);
     }
 
     /**
-     * The constraint closures of the loads of `$class` in the response of `$context`, by relationship name then by
-     * relation path: read from its hooks run for the response, with its request, once per class and revision whatever
-     * the number of levels reaching it; never when its definition declares no constrained load.
+     * Adds the load of a value: its paths, with their constraints, or its closure given the models.
      *
-     * @param class-string<DefinitionSource> $class
-     *
-     * @return array<string, array<string, Closure>>
+     * @param array<string, Closure|null> $relations
+     * @param list<Closure> $callbacks
+     * @param array<string, Closure>|Closure|null $closures Those of the response (`ResponseLoads`)
      */
-    private static function constraints(string $class, ResourceDefinition $definition, JsonApiContext $context): array
-    {
-        if (!is_subclass_of($class, ConstrainsLoads::class)) {
-            return [];
+    private static function addValue(
+        array &$relations,
+        array &$callbacks,
+        LoadDefinition $load,
+        array|Closure|null $closures,
+        string $type,
+        string $member,
+        JsonApiContext $context,
+    ): void {
+        if ($load->callback) {
+            if ($closures instanceof Closure) {
+                $callbacks[] = $closures;
+            }
+
+            return;
         }
 
-        foreach ($definition->relationships as $relationship) {
-            if ($relationship->load->constrained !== []) {
-                $revision = ($context->revision ?? Definitions::head())->name;
+        foreach ($load->paths as $path) {
+            self::add($relations, $path, is_array($closures) ? $closures[$path] ?? null : null, $type, $member, $context);
+        }
+    }
 
-                return $context->cache->remember(
-                    "loads:{$class}:{$revision}",
-                    static fn(): array => $class::loadConstraintsIn($context),
-                );
+    /**
+     * Adds a relation path to load with its constraint; one already added with another constraint keeps the first,
+     * with a `load-conflict` diagnostic: a relation is loaded once on a model, every member reading it sees the same
+     * models.
+     *
+     * @param array<string, Closure|null> $relations
+     */
+    private static function add(array &$relations, string $path, ?Closure $constraint, string $type, string $member, JsonApiContext $context): void
+    {
+        if (!array_key_exists($path, $relations)) {
+            $relations[$path] = $constraint;
+        } elseif ($relations[$path] !== $constraint) {
+            $context->diagnostics->warning(
+                self::LOAD_CONFLICT,
+                "{$type}.{$member} loads `{$path}` with another constraint than a member declared before it, whose load "
+                . 'is kept: read them from distinct relations.',
+                $member,
+            );
+        }
+    }
+
+    /**
+     * The closures of the loads of `$class` in the response of `$context` (`DeclaresLoads`): read from its hooks run for
+     * the response, with its request, once per class and revision whatever the number of levels reaching it; never when
+     * its definition declares no load with a closure.
+     *
+     * @param class-string<DefinitionSource> $class
+     */
+    private static function loads(string $class, ResourceDefinition $definition, JsonApiContext $context): ResponseLoads
+    {
+        if (!is_subclass_of($class, DeclaresLoads::class) || !self::hasClosures($definition)) {
+            return new ResponseLoads();
+        }
+
+        $revision = ($context->revision ?? Definitions::head())->name;
+
+        return $context->cache->remember("loads:{$class}:{$revision}", static fn(): ResponseLoads => $class::loadsIn($context));
+    }
+
+    /**
+     * Whether a member of the definition declares a load with a closure: a constraint, or a closure given the models.
+     */
+    private static function hasClosures(ResourceDefinition $definition): bool
+    {
+        foreach ([
+            ...array_map(static fn(RelationshipDefinition $relationship): LoadDefinition => $relationship->load, array_values($definition->relationships)),
+            ...array_values($definition->attributeLoads),
+            ...array_values($definition->metaLoads),
+        ] as $load) {
+            if ($load->callback || $load->constrained !== []) {
+                return true;
             }
         }
 
-        return [];
+        return false;
     }
 }

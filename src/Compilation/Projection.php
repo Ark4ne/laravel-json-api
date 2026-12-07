@@ -8,6 +8,7 @@ use Ark4ne\ApiRevisions\Compilation\Shapes;
 use Ark4ne\ApiRevisions\Projection\Projector;
 use Ark4ne\JsonApi\Descriptors\Schemas\Conditions;
 use Ark4ne\JsonApi\Descriptors\Schemas\SchemaTypes;
+use Ark4ne\JsonApi\Descriptors\Schemas\ValueLoads;
 
 /**
  * What renders the values of a response: the shapes and the projector of `ark4ne/laravel-api-revisions`. The Laravel
@@ -26,6 +27,7 @@ final readonly class Projection
         // without the service provider too: a type or a macro already registered keeps its place.
         SchemaTypes::register();
         Conditions::register();
+        ValueLoads::register();
 
         $this->projector = $projector ?? new Projector(shapes: $shapes);
     }

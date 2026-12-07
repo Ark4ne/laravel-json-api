@@ -7,12 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **`->withLoad()` on values** (#46): an attribute or a meta of the resource object loads what its model does not
+  hold, in batch, wherever its resource is rendered (primary data or any included level): a relation path or a list
+  of them, constrained paths (`['likes' => fn($query) => …]`), or a closure given the Eloquent collection of the
+  models of a level (`fn(Collection $posts) => $posts->loadExists([…])`), for aggregates and viewer-dependent flags.
+  One query per load and per level; nothing is loaded for a value the sparse fieldset or the revision leaves out. Its
+  closures are read from the hooks run for the response, with its request. Recorded in the definition by name at the
+  revision: `ResourceDefinition::$attributeLoads` and `$metaLoads`, `LoadDefinition::$callback`.
+- `jsonapi:check` reports `load-conflict` (two members, relationships or values, loading one relation path with
+  different constraints) when the definition is compiled, not only while rendering; `load-ignored` (a `withLoad()` in
+  `toDocumentMeta()`, never run); `load-without-eloquent` (a value load on a resource whose `#[JsonApiModel]` is not an
+  Eloquent model).
+- Requires `ark4ne/laravel-api-revisions` `^1.1` (`Descriptor::withExtension()`).
+
 ### Fixed
 
 - A `withLoad()` constraint reading the `$request` of `toRelationships()`
   (`fn($query) => $query->whereBelongsTo($request->user())`) read the neutral request the definition is compiled
   with, not the request of the response: the constraints of the loads are now read from the hooks run for the
-  response, once per resource class and revision (`Loading\ConstrainsLoads`, implemented by `JsonApiResource`). The
+  response, once per resource class and revision (`Loading\DeclaresLoads`, implemented by `JsonApiResource`). The
   internal `Definitions::loadConstraints()` and `DefinitionCompiler::loadConstraints()` are removed.
 
 ## [3.0.0] - 2026-11-18

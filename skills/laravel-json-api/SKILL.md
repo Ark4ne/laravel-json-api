@@ -52,7 +52,9 @@ php artisan make:jsonapi-resource PostResource --model=Post                     
    out: `$this->one()`, `$this->many('comments')`.
 5. **Do not load relations by hand for the document.** The package loads what the document renders, one query per
    relation and per include level. Add `->withLoad(false)` only where the application loads the relation itself,
-   `->withLoad(['comments' => fn($query) => …])` to constrain it.
+   `->withLoad(['comments' => fn($query) => …])` to constrain it. A value needing data its model does not hold (an
+   aggregate, a viewer-dependent flag) declares it on the value: `->withLoad(fn(Collection $posts) =>
+   $posts->loadExists([…]))->whenHas()`. Never declare a fake relationship only to load it.
 6. **Descriptors are immutable.** Every modifier returns a copy: chain them, or keep the returned value.
 7. **Return the resource from the controller.** `PostResource::make($post)`, `PostResource::collection($posts)` or a
    paginator: `included`, document meta and pagination exist only in the response. `toArray()` is the resource object

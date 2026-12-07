@@ -76,6 +76,7 @@ Modifiers of every value (each returns a copy):
 | `->whenLoaded(string $relation)` | Left out unless the relation is loaded on the model |
 | `->whenAppended(?string $attribute = null)` | Rendered only when the accessor is appended to the model |
 | `->whenInFields()` | Left out unless `fields[type]` names it explicitly (sparse) |
+| `->withLoad(string\|array\|Closure $load)` | Loads what the value needs in batch, at every level its resource is rendered, only when the value is rendered (fieldset, revision): paths (`'user'`, `['comments', 'author']`), constrained paths (`['likes' => fn($query) => …]`), or `fn(Collection $models) => $models->loadExists([…])` given the Eloquent collection of the models of a level. Closures may read `$request`, never `$this->resource`. Attributes and `toResourceMeta()` only |
 | `->describe('…')`, `->example(…)`, `->deprecated()` | Documentation of the field, exported by `ark4ne/laravel-api-revisions` |
 | `->was(Revision $revision, name: …, schema: …, down: …)` | What the field was up to `$revision` included: its name, its type (`schema: $this->string()`), the conversion of the head value (`down: fn($value) => …`) |
 | `->since(Revision $revision)`, `->until(Revision $revision)` | The field (value or relationship) exists from / up to `$revision` included |
@@ -210,7 +211,9 @@ only, in the diagnostics of the `JsonApiContext`.
 | `jsonapi-name-collision` | error | An attribute and a relationship with one name at the revision: bound them with `until()` / `since()` |
 | `jsonapi-absent-resource` | error | A relationship reaches, at the revision, a resource absent from it (`#[JsonApiSince]` without `was()` for the older revisions) |
 | `missing-route` | error | The `self` route of `#[JsonApiRoutes]` does not exist |
-| `load-conflict` | warning | Two relationships load the same relation with different `withLoad()` constraints |
+| `load-conflict` | warning | Two members (relationships or values) load the same relation path, one of them with a `withLoad()` constraint: the first one is kept |
+| `load-ignored` | warning | `->withLoad()` in `toDocumentMeta()`: never run |
+| `load-without-eloquent` | warning | `->withLoad()` on a value of a resource whose `#[JsonApiModel]` is not an Eloquent model |
 | `filter-on-unloaded` | warning | `->filters()` on a relation that is not loaded, read resource by resource: let it load |
 
 ## HTTP
